@@ -29,14 +29,6 @@ import live3 from '../assets/corrida/vida-3.webp'
 import coffee1 from '../assets/corrida/cafe-1.webp'
 import coffee2 from '../assets/corrida/cafe-2.webp'
 import coffee3 from '../assets/corrida/cafe-3.webp'
-import balloon0 from '../assets/corrida/balao-0.webp'
-import speech0 from '../assets/corrida/fala-0.webp'
-import balloon1 from '../assets/corrida/balao-1.webp'
-import speech1 from '../assets/corrida/fala-1.webp'
-import balloon2 from '../assets/corrida/balao-2.webp'
-import speech2 from '../assets/corrida/fala-2.webp'
-import balloon3 from '../assets/corrida/balao-3.webp'
-import speech3 from '../assets/corrida/fala-3.webp'
 
 /**
  * Quadros renderizados em Blender. A corrida é toda guiada pela distância percorrida:
@@ -49,7 +41,6 @@ const SCENERY = [scenery0, scenery1, scenery2, scenery3]
 /** Parado: respira, pisca e dá tchau; o adulto também toma café. O menino não toma. */
 const LIVE = [live0, live1, live2, live3]
 const COFFEE = [undefined, coffee1, coffee2, coffee3]
-const BALLOON = [[balloon0, speech0], [balloon1, speech1], [balloon2, speech2], [balloon3, speech3]]
 /** Onde o recorte das folhas de vida e café entra no quadro inteiro de 620 px. */
 const LIVE_COLS = 7, LIVE_X = 100, FRAME_W = 620
 const LIVE_ROWS = { live: 8, coffee: 4 }
@@ -120,7 +111,7 @@ export default function ExperienceSection() {
   const fillRef = useRef<HTMLSpanElement>(null)
   const [active, setActive] = useState(0)
   const [moved, setMoved] = useState(false)
-  /** Fase em que ele está parado; correndo, fica nulo e os balões somem. */
+  /** Fase em que ele está parado; correndo, fica nulo. */
   const [resting, setResting] = useState<number | null>(null)
   const reduceMotion = useReducedMotion()
   const milestone = milestones[active]
@@ -302,7 +293,7 @@ export default function ExperienceSection() {
         }
       }
 
-      // parado em uma fase: começa a vida própria e os balões aparecem
+      // parado em uma fase: começa a vida própria
       const stop = position === target && Math.abs(position - Math.round(position)) < 0.0005 ? Math.round(position) : -1
       if (stop !== restStage) {
         restStage = stop
@@ -445,15 +436,6 @@ export default function ExperienceSection() {
               {i === LAST && STEPS.map(([id, name, x, y, sw, sh]) => (
                 <button key={id} tabIndex={resting === LAST ? 0 : -1} aria-label={`Ver o projeto ${name}`} onClick={() => openProject(id)} style={{ left: `${x}%`, top: `${y}%`, width: `${sw}%`, height: `${sh}%` }} />
               ))}
-            </div>
-          ))}
-        </div>
-
-        <div className="xp-balloons" aria-hidden="true">
-          {BALLOON.map(([picture, speech], i) => (
-            <div key={i} className="xp-balloon" data-on={resting === i || undefined}>
-              <img src={picture} alt="" loading="lazy" draggable={false} />
-              <img src={speech} alt="" loading="lazy" draggable={false} />
             </div>
           ))}
         </div>
