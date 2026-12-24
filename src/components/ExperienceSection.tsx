@@ -3,6 +3,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { ChevronRight } from 'lucide-react'
 import { milestones } from '../data/experiences'
 import { Ground, type Rgb } from '../lib/ground'
+import { idleAt, idleScript } from '../lib/idle'
 import './experience.css'
 
 import run0 from '../assets/corrida/fase-0.webp'
@@ -20,7 +21,22 @@ import still3 from '../assets/corrida/parado-3.webp'
 import scenery0 from '../assets/corrida/cenario-senai.webp'
 import scenery1 from '../assets/corrida/cenario-mj.webp'
 import scenery2 from '../assets/corrida/cenario-tubomills.webp'
-import scenery3 from '../assets/corrida/cenario-metro.webp'
+import scenery3 from '../assets/corrida/cenario-escada.webp'
+import live0 from '../assets/corrida/vida-0.webp'
+import live1 from '../assets/corrida/vida-1.webp'
+import live2 from '../assets/corrida/vida-2.webp'
+import live3 from '../assets/corrida/vida-3.webp'
+import coffee1 from '../assets/corrida/cafe-1.webp'
+import coffee2 from '../assets/corrida/cafe-2.webp'
+import coffee3 from '../assets/corrida/cafe-3.webp'
+import balloon0 from '../assets/corrida/balao-0.webp'
+import speech0 from '../assets/corrida/fala-0.webp'
+import balloon1 from '../assets/corrida/balao-1.webp'
+import speech1 from '../assets/corrida/fala-1.webp'
+import balloon2 from '../assets/corrida/balao-2.webp'
+import speech2 from '../assets/corrida/fala-2.webp'
+import balloon3 from '../assets/corrida/balao-3.webp'
+import speech3 from '../assets/corrida/fala-3.webp'
 
 /**
  * Quadros renderizados em Blender. A corrida é toda guiada pela distância percorrida:
@@ -30,6 +46,25 @@ const RUN = [run0, run1, run2, run3]
 const MOVE = [move0, move1, move2, move3]
 const STILL = [still0, still1, still2, still3]
 const SCENERY = [scenery0, scenery1, scenery2, scenery3]
+/** Parado: respira, pisca e dá tchau; o adulto também toma café. O menino não toma. */
+const LIVE = [live0, live1, live2, live3]
+const COFFEE = [undefined, coffee1, coffee2, coffee3]
+const BALLOON = [[balloon0, speech0], [balloon1, speech1], [balloon2, speech2], [balloon3, speech3]]
+/** Onde o recorte das folhas de vida e café entra no quadro inteiro de 620 px. */
+const LIVE_COLS = 7, LIVE_X = 100, FRAME_W = 620
+const LIVE_ROWS = { live: 4, coffee: 3 }
+/** Lugar de cada projeto na imagem da escada, em % (esquerda, topo, largura, altura). */
+const STEPS: [string, string, number, number, number, number][] = [
+  ['plugins-qgis', 'Plugins QGIS', 7.3, 76.7, 23, 17.7],
+  ['jwear', 'JWEAR', 31.7, 77.2, 23.6, 17.9],
+  ['neo-finance', 'Neo Finance', 56.7, 77.6, 24.3, 18.2],
+  ['dstop', 'DSTOP', 7.3, 59.1, 23, 17.5],
+  ['stoke', 'Stoke', 31.7, 59.4, 23.6, 17.7],
+  ['dstopbi', 'DSTOP BI', 56.7, 59.6, 24.3, 18],
+  ['tratagua', 'Tratágua', 31.6, 41.5, 23.7, 17.5],
+  ['seeplace', 'SeePlace', 56.7, 41.5, 24.3, 17.8],
+]
+const openProject = (id: string) => window.dispatchEvent(new CustomEvent('abrir-projeto', { detail: id }))
 const RUN_COLS = 6, RUN_ROWS = 3, RUN_FRAMES = 18
 /** Folha de transição: 9 quadros de arrancada e 10 de freada (o último é a pose parada). */
 const MOVE_COLS = 5, MOVE_ROWS = 4, START_FRAMES = 9, STOP_FRAMES = 10
@@ -85,6 +120,8 @@ export default function ExperienceSection() {
   const fillRef = useRef<HTMLSpanElement>(null)
   const [active, setActive] = useState(0)
   const [moved, setMoved] = useState(false)
+  /** Fase em que ele está parado; correndo, fica nulo e os balões somem. */
+  const [resting, setResting] = useState<number | null>(null)
   const reduceMotion = useReducedMotion()
   const milestone = milestones[active]
 
@@ -125,6 +162,11 @@ export default function ExperienceSection() {
     const runs: (HTMLImageElement | undefined)[] = []
     const moves: (HTMLImageElement | undefined)[] = []
     const stills: (HTMLImageElement | undefined)[] = []
+    const lives: (HTMLImageElement | undefined)[] = []
+    const coffees: (HTMLImageElement | undefined)[] = []
+    const asked: boolean[] = []
+    let restStage = -1, restStart = 0, restShown: number | null = null
+    let script = idleScript(false, true)
     let requested = false
     let frame = 0, last = 0, visible = false
     let position = -1, facing = 1, shown = 0
@@ -139,6 +181,7 @@ export default function ExperienceSection() {
         await Promise.all([
           load(MOVE[i]).then(img => { moves[i] = img }, () => {}),
           load(RUN[i]).then(img => { runs[i] = img }, () => {}),
+          load(LIVE[i]).then(img => { lives[i] = img }, () => {}),
         ])
       }
     }
@@ -148,10 +191,10 @@ export default function ExperienceSection() {
       h = stage.clientHeight
       stacked = w < 900 && h > w
       // pixels por metro: o adulto ocupa parte fixa da altura da tela
-      unit = (h * (stacked ? 0.4 : 0.65)) / HEIGHT
+      unit = (h * (stacked ? 0.372 : 0.65)) / HEIGHT
       segment = unit * LEG
-      footY = h * (stacked ? 0.83 : 0.8)
-      runnerX = w * (stacked ? 0.5 : 0.56)
+      footY = h * (stacked ? 0.84 : 0.8)
+      runnerX = w * (stacked ? 0.3 : 0.53)
       stage.style.setProperty('--unit', `${unit}px`)
       stage.style.setProperty('--segment', `${segment}px`)
       stage.style.setProperty('--floor', `${h - footY}px`)
@@ -198,8 +241,17 @@ export default function ExperienceSection() {
       }
       const pose = stills[i]
       if (!pose) return
-      const breathe = reduceMotion ? 0 : Math.sin(last / 620) * 0.0022 * dh
-      ctx.drawImage(pose, dx, dy - breathe, dw, dh + breathe * 0.97)
+      const moment = !reduceMotion && restStage === i ? idleAt(script, (last - restStart) / 1000) : null
+      const sheet = moment && (moment.sheet === 'coffee' ? coffees[i] : lives[i])
+      if (!moment || !sheet) { ctx.drawImage(pose, dx, dy, dw, dh); return }
+      const k = dw / FRAME_W
+      const cw = sheet.naturalWidth / LIVE_COLS, ch = sheet.naturalHeight / LIVE_ROWS[moment.sheet]
+      // pernas da pose parada; do quadril para cima, o quadro vivo (as últimas 8 linhas dele esmaecem)
+      const cut = ch - 11
+      ctx.drawImage(pose, 0, cut, pose.naturalWidth, pose.naturalHeight - cut, dx, dy + cut * k, dw, dh - cut * k)
+      const upper = (n: number) => ctx.drawImage(sheet, (n % LIVE_COLS) * cw, Math.floor(n / LIVE_COLS) * ch, cw, ch, dx + LIVE_X * k, dy, cw * k, ch * k)
+      upper(moment.frame)
+      if (moment.blend > 0.02) { ctx.globalAlpha = moment.blend; upper(moment.next); ctx.globalAlpha = 1 }
     }
 
     /** Anel de luz que sobe pelo corpo na virada de idade: embaixo dele já é a próxima fase. */
@@ -249,6 +301,20 @@ export default function ExperienceSection() {
         }
       }
 
+      // parado em uma fase: começa a vida própria e os balões aparecem
+      const stop = position === target && Math.abs(position - Math.round(position)) < 0.0005 ? Math.round(position) : -1
+      if (stop !== restStage) {
+        restStage = stop
+        restStart = now
+        if (stop >= 0) {
+          script = idleScript(!!COFFEE[stop], facing > 0)
+          const cup = COFFEE[stop]
+          if (cup && !asked[stop]) { asked[stop] = true; load(cup).then(img => { coffees[stop] = img }, () => {}) }
+        }
+      }
+      const show = stop >= 0 && now - restStart > 220 ? stop : null
+      if (show !== restShown) { restShown = show; setResting(show) }
+
       // personagem: antes e depois da virada, com um corte limpo no anel
       const u = facing > 0 ? inside : LEG - inside
       const growing = clamp((inside - LEG * 0.36) / (LEG * 0.28))
@@ -273,7 +339,7 @@ export default function ExperienceSection() {
       worldRef.current.style.transform = `translate3d(${-x}px,0,0)`
       // no computador o texto fica à esquerda: o cenário some antes de passar por trás dele
       Array.from(worldRef.current.children).forEach((el, k) => {
-        const img = el as HTMLImageElement
+        const img = el as HTMLElement
         img.style.opacity = stacked ? '1' : String(smooth(-w * 0.27, -w * 0.08, k * segment - x + img.offsetWidth * 0.46))
       })
       yearsRef.current!.style.transform = `translate3d(${-x * 0.62}px,0,0)`
@@ -371,9 +437,23 @@ export default function ExperienceSection() {
 
         <canvas ref={groundRef} className="xp-ground" aria-hidden="true" />
 
-        <div ref={worldRef} className="xp-world" aria-hidden="true">
+        <div ref={worldRef} className="xp-world">
           {SCENERY.map((src, i) => (
-            <img key={src} src={src} alt="" loading="lazy" draggable={false} data-id={milestones[i].id} style={{ '--i': i } as React.CSSProperties} />
+            <div key={src} className="xp-scenery" data-id={milestones[i].id} style={{ '--i': i } as React.CSSProperties}>
+              <img src={src} alt="" loading="lazy" draggable={false} aria-hidden="true" />
+              {i === LAST && STEPS.map(([id, name, x, y, sw, sh]) => (
+                <button key={id} tabIndex={resting === LAST ? 0 : -1} aria-label={`Ver o projeto ${name}`} onClick={() => openProject(id)} style={{ left: `${x}%`, top: `${y}%`, width: `${sw}%`, height: `${sh}%` }} />
+              ))}
+            </div>
+          ))}
+        </div>
+
+        <div className="xp-balloons" aria-hidden="true">
+          {BALLOON.map(([picture, speech], i) => (
+            <div key={i} className="xp-balloon" data-on={resting === i || undefined}>
+              <img src={picture} alt="" loading="lazy" draggable={false} />
+              <img src={speech} alt="" loading="lazy" draggable={false} />
+            </div>
           ))}
         </div>
 
@@ -397,7 +477,7 @@ export default function ExperienceSection() {
                   {milestone.tags.map(tag => (
                     <li key={tag.label}>
                       {tag.project ? (
-                        <button onClick={() => window.dispatchEvent(new CustomEvent('abrir-projeto', { detail: tag.project }))} aria-label={`Ver o projeto ${tag.label}`}>
+                        <button onClick={() => openProject(tag.project!)} aria-label={`Ver o projeto ${tag.label}`}>
                           {tag.label}<ChevronRight size={15} aria-hidden="true" />
                         </button>
                       ) : <span>{tag.label}</span>}

@@ -66,6 +66,11 @@ export class Ground {
     const bright = blend(o.earth, [255, 255, 255], 0.75)
     const deep = blend(o.earth, o.ink, 0.42)
 
+    // fundo das frestas entre os blocos
+    const seam = py(-0.04, DIST / (DIST + 0.9))
+    ctx.fillStyle = css(blend(deep, bright, 0.3), 0.86)
+    ctx.fillRect(0, seam, width, height - seam)
+
     for (let row = Math.floor(FAR / CELL); row * CELL > NEAR; row--) {
       const zFar = row * CELL + CELL * 0.48, zNear = row * CELL - CELL * 0.48, z = row * CELL
       const sf = DIST / (DIST + zFar), sn = DIST / (DIST + zNear)

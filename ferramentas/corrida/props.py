@@ -58,7 +58,7 @@ def mj():
     shot('mj')
 def tubo():
     start(1700,1000,2.9,1.2)
-    phone(A+'dstop/img_03.jpg',(-1.55,.35,1.1),(math.radians(-5),0,math.radians(22))); phone(A+'stoke/img_02.png',(-.15,.0,1.1),(math.radians(-5),0,math.radians(4))); phone(A+'tratagua/img_03.jpg',(1.2,.35,1.1),(math.radians(-5),0,math.radians(-16)))
+    phone(A+'dstop/img_04.jpg',(-1.55,.35,1.1),(math.radians(-5),0,math.radians(22))); phone(A+'stoke/img_02.png',(-.15,.0,1.1),(math.radians(-5),0,math.radians(4))); phone(A+'tratagua/img_03.jpg',(1.2,.35,1.1),(math.radians(-5),0,math.radians(-16)))
     shot('tubomills')
 def metro():
     start(1700,1000,2.9,1.05)
@@ -90,4 +90,5 @@ def metro():
     for x,y,s in((-.95,.35,1.0),(.75,.42,1.25),(.1,-.35,.85)):
         z=zf(x,y); e=empty((x,y,z)); e.scale=(s,)*3; cyl(.001,.3,red,(0,0,.15),r2=.122,bev=0,parent=e); bpy.ops.mesh.primitive_uv_sphere_add(radius=.15,segments=48,ring_count=24,location=(0,0,.36)); b=bpy.context.object; b.parent=e; b.data.materials.append(red); [setattr(p,'use_smooth',True) for p in b.data.polygons]; cyl(.062,.02,wh,(0,-.143,.365),(math.pi/2,0,0),bev=0,parent=e)
     shot('metro')
-for n in sys.argv[1:]: globals()[n]()
+if __name__=='__main__':
+    for n in sys.argv[1:]: globals()[n]()

@@ -19,10 +19,28 @@
   font: 800 calc(var(--unit) * 1.55)/0.74 Poppins, sans-serif; letter-spacing: -0.05em;
   color: color-mix(in srgb, var(--earth) 62%, var(--sky));
 }
-.xp-world img { position: absolute; max-width: none; pointer-events: none; }
-.xp-world img { left: calc(var(--segment) * var(--i)); height: calc(var(--unit) * 1.6); bottom: calc(var(--unit) * 0.02); transform: translateX(-4%); }
-.xp-world img[data-id='tubomills'] { height: calc(var(--unit) * 1.95); }
-.xp-world img[data-id='metro'] { height: calc(var(--unit) * 1.75); }
+.xp-scenery { position: absolute; left: calc(var(--segment) * var(--i)); bottom: calc(var(--unit) * 0.02); transform: translateX(-2%); }
+.xp-scenery img { display: block; max-width: none; height: calc(var(--unit) * var(--tall, 1.6)); pointer-events: none; }
+.xp-scenery[data-id='mj'] { --tall: 1.4; }
+.xp-scenery[data-id='tubomills'] { --tall: 1.5; }
+/* Escada: os projetos empilhados; cada bloco abre o projeto */
+.xp-scenery[data-id='metro'] { --tall: 2.02; bottom: calc(var(--unit) * -0.08); transform: translateX(calc(var(--unit) * 0.13)); }
+.xp-scenery button { position: absolute; padding: 0; border: 0; border-radius: 9% / 14%; background: transparent; cursor: pointer; transition: background 0.15s; }
+.xp-scenery button:hover { background: rgb(255 255 255 / 0.2); }
+
+/* Balões: um só por fase, e só quando ele para */
+.xp-balloon { position: absolute; left: calc(var(--runner) + var(--unit) * 0.24); bottom: calc(var(--floor) + var(--unit) * 1.02); width: calc(var(--unit) * var(--wide, 1.06)); aspect-ratio: 780 / 690; pointer-events: none; }
+.xp-balloon img { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transform: scale(0.2); transition: transform 0.16s ease-in, opacity 0.14s; }
+.xp-balloon img:first-child { transform-origin: 6% 97%; }
+.xp-balloon img:last-child { transform-origin: 48% 40%; }
+.xp-balloon[data-on] img { opacity: 1; transform: none; transition: transform 0.6s cubic-bezier(0.3, 1.5, 0.5, 1), opacity 0.18s; }
+.xp-balloon[data-on] img:last-child { transition-delay: 0.55s; }
+.xp-balloon[data-on] { animation: xp-float 5.2s ease-in-out infinite; }
+@keyframes xp-float { 50% { translate: 0 calc(var(--unit) * -0.022); } }
+@media (prefers-reduced-motion: reduce) {
+  .xp-balloon[data-on] { animation: none; }
+  .xp-balloon img, .xp-balloon[data-on] img { transform: none; transition: opacity 0.2s; }
+}
 
 /* Piso 3D, desenhado em lib/ground.ts */
 .xp-ground { position: absolute; left: 0; width: 100%; pointer-events: none; }
@@ -56,13 +74,19 @@
 .xp-hint[data-hidden] { opacity: 0; }
 
 @media (max-width: 899px) and (orientation: portrait) {
+  .xp-scenery { --tall: 1.3; }
+  .xp-scenery[data-id='mj'], .xp-scenery[data-id='tubomills'] { --tall: 1.25; }
+  .xp-scenery[data-id='metro'] { --tall: 1.36; bottom: calc(var(--unit) * -0.055); transform: translateX(calc(var(--unit) * 0.14)); }
+  .xp-balloon { left: calc(var(--runner) + var(--unit) * 0.2); bottom: calc(var(--floor) + var(--unit) * 0.95); --wide: 1.1; }
     .xp-text { left: 20px; right: 20px; width: auto; top: 78px; }
   .xp-heading { margin-bottom: 0.7rem; }
   .xp-role { font-size: 1.9rem; }
   .xp-company { margin-top: 0.45rem; font-size: 1rem; }
   .xp-summary { margin-top: 0.4rem; font-size: 0.95rem; line-height: 1.5; }
-  .xp-tags { margin-top: 0.8rem; }
-  .xp-hint { left: 50%; bottom: 66px; transform: translateX(-50%); }
+  .xp-tags { margin-top: 0.75rem; gap: 0.5rem 0.35rem; }
+  .xp-tags span, .xp-tags button { min-height: 32px; padding: 0 0.55rem; font-size: 0.8rem; }
+  .xp-tags button { padding-right: 0.3rem; }
+  .xp-hint { left: 50%; bottom: 72px; transform: translateX(-50%); }
   .xp-line { left: 16px; right: 16px; bottom: 14px; }
 }
 @media (max-height: 540px) {
