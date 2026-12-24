@@ -91,6 +91,11 @@
 .is-stacked .p3-index button { width: 34px; height: 34px; padding: 0; border: 0; display: grid; place-items: center; }
 .is-stacked .p3-index span { width: 9px; height: 9px; border-radius: 50%; overflow: hidden; text-indent: 20px; background: color-mix(in srgb, var(--accent) 35%, #fff); }
 .is-stacked .p3-index button[aria-current] span { background: var(--accent); transform: scale(1.35); }
+.p3-index .p3-next { display: inline-flex; align-items: center; gap: 0.35rem; margin-left: auto; color: color-mix(in srgb, var(--accent) 78%, var(--ink)); font-weight: 600; }
+.p3-next svg { transition: transform 0.2s; }
+.p3-next:hover svg { transform: translateY(3px); }
+.is-stacked .p3-index .p3-next { width: auto; height: 34px; display: inline-flex; margin-left: 0.9rem; font-size: 0.85rem; }
+.is-stacked .p3-index .p3-next span { all: unset; }
 
 /* Projeto maximizado */
 .p3-details { position: absolute; z-index: 2; top: 80px; bottom: 0; perspective: 1400px; pointer-events: none; }

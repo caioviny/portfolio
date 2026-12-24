@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { documentTop, leap } from '../lib/leap'
 
 const DURATION_MIN = 550
 const DURATION_MAX = 900
@@ -15,16 +16,10 @@ const steadyPace = (t: number, ramp = 0.23) => {
   return v * (t - ramp / 2)
 }
 
-// Posição no documento sem contar transforms (as seções entram com y/scale animados).
-function documentTop(el: HTMLElement) {
-  let top = 0
-  for (let node: HTMLElement | null = el; node; node = node.offsetParent as HTMLElement | null) top += node.offsetTop
-  return top
-}
-
 /**
  * Rolagem por seção com a roda do mouse: ao sair de uma seção, desliza até o início da próxima
  * (ou até o fim da anterior, subindo). Dentro de seções mais altas que a tela a rolagem continua livre.
+ * Seção com `data-snap-page` (Projetos): nesse lado da tela a roda segue a página, sem passar por todas as etapas.
  * Só no desktop (mouse); no celular e com "reduzir movimento" a rolagem fica nativa.
  */
 function useSectionSnap() {
@@ -37,6 +32,8 @@ function useSectionSnap() {
     let lockedUntil = 0
     let frame = 0
     let timer = 0
+    // Etapa em que a pessoa estava ao seguir a página: se voltar, encontra a mesma.
+    let left: { el: HTMLElement; start: number } | null = null
 
     const snapPoints = () => {
       const vh = window.innerHeight
@@ -79,6 +76,16 @@ function useSectionSnap() {
       frame = requestAnimationFrame(step)
     }
 
+    const slideTo = async (target: number) => {
+      animating = true
+      await leap(target)
+      animating = false
+      lockedUntil = performance.now() + COOLDOWN
+    }
+
+    const onPageSide = (e: WheelEvent, side?: string) =>
+      side === 'left' ? e.clientX < window.innerWidth / 2 : side === 'bottom' && e.clientY > window.innerHeight / 2
+
     const onWheel = (e: WheelEvent) => {
       if (e.ctrlKey || Math.abs(e.deltaY) < Math.abs(e.deltaX)) return
       if (animating || performance.now() < lockedUntil) {
@@ -104,6 +111,17 @@ function useSectionSnap() {
       const section = points[current]
       if (!section) return
 
+      if (onPageSide(e, section.el.dataset.snapPage)) {
+        const target = delta > 0
+          ? points.find((p, i) => i > current && p.el !== section.el)
+          : points.slice(0, current).reverse().find(p => p.el !== section.el)
+        if (!target) return
+        e.preventDefault()
+        left = delta > 0 ? { el: section.el, start: section.start } : null
+        slideTo(delta > 0 ? target.start : target.end)
+        return
+      }
+
       if (delta > 0) {
         // Ainda há conteúdo desta seção abaixo: rola livre.
         if (y + delta <= section.end) return
@@ -121,6 +139,11 @@ function useSectionSnap() {
         if (y + delta >= section.start) return
         e.preventDefault()
         const previous = points[current - 1]
+        if (previous && left?.el === previous.el && previous.el !== section.el) {
+          const back = points.find(p => p.el === left!.el && Math.abs(p.start - left!.start) < 4)
+          left = null
+          if (back && back !== previous) { slideTo(back.start); return }
+        }
         animateTo(previous ? previous.end : 0, previous && previous.el === section.el ? previous.travel : 0)
       }
     }

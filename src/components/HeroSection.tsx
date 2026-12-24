@@ -1,11 +1,24 @@
 import { useEffect, useRef, type CSSProperties } from 'react'
 import { ArrowRight, Download } from 'lucide-react'
 import InteractiveField from './InteractiveField'
-import { ART, createDesk } from '../lib/desk'
+import { ART, PLAY, createDesk, type Action } from '../lib/desk'
+import { leapTo } from '../lib/leap'
 import plate from '../assets/capa/mesa.webp'
 import hands from '../assets/capa/maos.webp'
 import eyes from '../assets/capa/pisca.webp'
 import './hero.css'
+
+const art = import.meta.glob<string>('../assets/capa/acao-*.webp', { eager: true, query: '?url', import: 'default' })
+const action = (name: string, play: Action['play'], box: number[], cols: number, rows: number): Action => ({
+  sheet: art[`../assets/capa/acao-${name}.webp`], gate: art[`../assets/capa/acao-${name}-area.webp`], play, box, cols, rows,
+})
+const WAVE = action('aceno', PLAY.wave, [608, 188, 772, 1064], 4, 4)
+const ROUTINE = [
+  action('mouse', PLAY.mouse, [1040, 268, 600, 984], 4, 4),
+  action('cafe', PLAY.coffee, [1040, 268, 820, 984], 5, 5),
+  action('pensar', PLAY.think, [848, 268, 764, 984], 5, 4),
+].filter(a => a.sheet)
+const PAUSE = 7000 // ms digitando entre uma ação e outra
 
 const NAME = ['Caio', 'Tavares']
 const LETTERS = NAME.join('').length
@@ -33,7 +46,7 @@ export default function HeroSection() {
     const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     const view = { x: 0, y: 0, width: 1, height: 1 }
     const pointer = { x: 0, y: 0, sx: 0, sy: 0 }
-    let render: Awaited<ReturnType<typeof createDesk>> | null = null
+    let desk: Awaited<ReturnType<typeof createDesk>> | null = null
     let frame = 0
     let visible = true
     let gone = false
@@ -84,7 +97,7 @@ export default function HeroSection() {
       pointer.sx += (pointer.x - pointer.sx) * 0.06
       pointer.sy += (pointer.y - pointer.sy) * 0.06
       name.style.transform = `translate(${-pointer.sx * 34}px, ${-pointer.sy * 16}px)`
-      render?.({ ...view, x: view.x - pointer.sx * 0.008, y: view.y - pointer.sy * 0.004 }, now / 1000, section.classList.contains('is-tall'))
+      desk?.render({ ...view, x: view.x - pointer.sx * 0.008, y: view.y - pointer.sy * 0.004 }, now / 1000, section.classList.contains('is-tall'))
     }
     const loop = (now: number) => {
       draw(now)
@@ -109,12 +122,21 @@ export default function HeroSection() {
     window.addEventListener('pointermove', onMove)
     document.addEventListener('visibilitychange', play)
 
-    createDesk(canvas, { plate, hands, eyes }).then(fn => {
+    // Cumprimenta quem chega, volta a digitar e, de tempos em tempos, usa o mouse, toma café ou para para pensar.
+    const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+    const live = async (stage: NonNullable<typeof desk>) => {
+      await stage.perform(WAVE, wait(900))
+      for (let i = 0; !gone && ROUTINE.length; i++) await stage.perform(ROUTINE[i % ROUTINE.length], wait(PAUSE))
+    }
+
+    createDesk(canvas, { plate, hands, eyes }).then(stage => {
       if (gone) return
-      render = fn
+      desk = stage
       draw(0)
       canvas.classList.add('is-ready')
       play()
+      const saving = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData
+      if (!calm && !saving) live(stage).catch(() => {})
     }).catch(() => {})
 
     return () => {
@@ -151,7 +173,7 @@ export default function HeroSection() {
         <h2>Desenvolvedor Full Stack na Geotecnologia da EMBASA</h2>
         <p>Crio sistemas, automações e mapas que chegam às equipes de campo.</p>
         <div className="hero-cta">
-          <button className="btn-primary" onClick={() => document.getElementById('projetos')?.scrollIntoView({ behavior: 'smooth' })}>
+          <button className="btn-primary" onClick={() => leapTo('projetos')}>
             Ver projetos <ArrowRight size={18} />
           </button>
           <a className="btn-outline" href={`${import.meta.env.BASE_URL}curriculo-caio-tavares.pdf`} download>

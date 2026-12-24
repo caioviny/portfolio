@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { motion, AnimatePresence, useScroll, useSpring, useMotionValueEvent } from 'framer-motion'
 import { Menu, X, GitBranch, SquareTerminal } from 'lucide-react'
+import { leap, leapTo } from '../lib/leap'
 import logoTavares from '../assets/logo_tavares.png'
 
 const navLinks = [
@@ -49,7 +50,7 @@ function Navbar() {
 
   const goTo = (id: string) => {
     setMenuOpen(false)
-    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' })
+    leapTo(id)
   }
 
   // O destaque deslizante acompanha o hover e, sem hover, fica na seção ativa.
@@ -154,7 +155,7 @@ function Navbar() {
       `}</style>
 
       <div className={`dev-nav-shell${scrolled ? ' is-scrolled' : ''}`}>
-        <button className="dev-nav-brand" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} aria-label="Voltar ao início">
+        <button className="dev-nav-brand" onClick={() => leap(0)} aria-label="Voltar ao início">
           <img src={logoTavares} alt="Tavares" />
           <span className="dev-nav-path" aria-hidden="true">
             ~/caio-tavares

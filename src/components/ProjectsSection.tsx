@@ -3,10 +3,11 @@ import {
   AnimatePresence, motion, useInView, useMotionValueEvent, useReducedMotion,
   useScroll, useSpring, useTransform, type Variants,
 } from 'framer-motion'
-import { ChevronLeft, ChevronRight, Maximize2, Minimize2, Play } from 'lucide-react'
+import { ArrowDown, ChevronLeft, ChevronRight, Maximize2, Minimize2, Play } from 'lucide-react'
 import { projects } from '../data/projects'
 import ProjectScreen, { slidesOf } from './ProjectScreen'
 import Lightbox from './Lightbox'
+import { documentTop, leap } from '../lib/leap'
 import './projects.css'
 
 const LAST = projects.length - 1
@@ -129,8 +130,9 @@ export default function ProjectsSection() {
   useEffect(() => {
     const onOpen = (e: Event) => {
       const index = projects.findIndex(p => p.id === (e as CustomEvent<string>).detail)
-      if (index < 0) return
-      scrollToProject(index)
+      const track = trackRef.current
+      if (index < 0 || !track) return
+      leap(documentTop(track) + ((track.offsetHeight - window.innerHeight) / LAST) * index)
       const until = performance.now() + 3000
       const wait = () => {
         if (Math.abs(scrollYProgress.get() * LAST - index) < 0.01) setOpenId(projects[index].id)
@@ -167,6 +169,11 @@ export default function ProjectsSection() {
       window.removeEventListener('touchcancel', end)
     }
   }, [scrollYProgress, scrollToProject])
+
+  const nextSection = () => {
+    const track = trackRef.current
+    if (track) leap(documentTop(track) + track.offsetHeight)
+  }
 
   /* ── Maximizar / minimizar ─────────────────────────────────────── */
   const openAmount = useSpring(0, { stiffness: 130, damping: 22 })
@@ -241,6 +248,7 @@ export default function ProjectsSection() {
       ref={trackRef}
       className="p3-track"
       data-snap-steps={projects.length}
+      data-snap-page={size.stacked ? 'bottom' : 'left'}
       style={{ height: `calc(${LAST * STEP_VH}vh + 100vh)` }}
       aria-label="Meus projetos"
     >
@@ -317,6 +325,9 @@ export default function ProjectsSection() {
                 <span>{p.name}</span>
               </button>
             ))}
+            <button className="p3-next" onClick={nextSection}>
+              <span>Próxima seção</span><ArrowDown size={16} aria-hidden="true" />
+            </button>
           </nav>
         )}
 

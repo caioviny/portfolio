@@ -346,8 +346,10 @@ export default function ExperienceSection() {
       const dt = clamp((now - last) / 1000, 0.001, 0.05)
       last = now
       const target = clamp((window.scrollY - track.offsetTop) / (track.offsetHeight - h)) * LAST
-      const before = position < 0 ? target : position
-      position = position < 0 || reduceMotion ? target : before + (target - before) * (1 - Math.exp(-dt * 16))
+      // salto pelo menu ou pela barra de rolagem: ele já aparece na fase certa, sem correr até lá
+      const jumped = position < 0 || Math.abs(target - position) > 0.6
+      const before = jumped ? target : position
+      position = jumped || reduceMotion ? target : before + (target - before) * (1 - Math.exp(-dt * 16))
       if (Math.abs(target - position) < 0.0012) position = target
       position = clamp(position, 0, LAST)
 
@@ -470,7 +472,7 @@ export default function ExperienceSection() {
     const seen = new IntersectionObserver(([e]) => {
       const was = visible
       visible = e.isIntersecting
-      if (visible && !was) { last = performance.now(); frame = requestAnimationFrame(render) }
+      if (visible && !was) { position = -1; last = performance.now(); frame = requestAnimationFrame(render) }
     })
     seen.observe(track)
     return () => { stage.removeEventListener('pointermove', hover); stage.removeEventListener('pointerleave', unhover); track.removeEventListener('saindo', leaving); cancelAnimationFrame(frame); visible = false; alive?.dispose(); resize.disconnect(); near.disconnect(); seen.disconnect() }
