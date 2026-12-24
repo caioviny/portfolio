@@ -129,8 +129,8 @@ export default function HeroSection() {
       for (let i = 0; !gone && ROUTINE.length; i++) await stage.perform(ROUTINE[i % ROUTINE.length], wait(PAUSE))
     }
 
-    createDesk(canvas, { plate, hands, eyes }).then(stage => {
-      if (gone) return
+    createDesk(canvas, { plate, hands, eyes }, () => gone).then(stage => {
+      if (gone || !stage) return
       desk = stage
       draw(0)
       canvas.classList.add('is-ready')

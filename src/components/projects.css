@@ -1,5 +1,5 @@
 /* Carrossel 3D de projetos */
-.p3-track { position: relative; }
+.p3-track { position: relative; background: color-mix(in srgb, var(--accent) 11%, #fff); }
 
 .p3-stage {
   --accent: #0066FF;

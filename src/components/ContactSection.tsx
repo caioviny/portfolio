@@ -38,7 +38,11 @@ function ContactSection() {
   return (
     <Section id="contato" style={{ 
       background: '#0A0F1C', 
-      padding: '5rem 0',
+      padding: '6rem 0 4rem',
+      // junto com o rodapé, ocupa a tela inteira
+      minHeight: 'calc(100svh - 77px)',
+      display: 'grid',
+      alignItems: 'center',
       position: 'relative',
       overflow: 'hidden'
     }}>
@@ -140,7 +144,7 @@ function ContactSection() {
       <div className="particle-orb orb-3" />
 
       {/* CONTEÚDO PRINCIPAL */}
-      <div style={{ maxWidth: 1100, margin: '0 auto', padding: '0 1.5rem', position: 'relative', zIndex: 1 }}>
+      <div style={{ width: '100%', maxWidth: 1100, margin: '0 auto', padding: '0 1.5rem', position: 'relative', zIndex: 1 }}>
         <motion.div
           initial={{ opacity: 0, y: 30 }}
           whileInView={{ opacity: 1, y: 0 }}

@@ -111,8 +111,9 @@ function lidAt(time: number) {
   return LIDS.find(([end]) => at < end)?.[1] ?? 0
 }
 
-export async function createDesk(canvas: HTMLCanvasElement, sources: { plate: string; hands: string; eyes: string }) {
+export async function createDesk(canvas: HTMLCanvasElement, sources: { plate: string; hands: string; eyes: string }, cancelled = () => false) {
   const [plate, hands, eyes] = await Promise.all([load(sources.plate), load(sources.hands), load(sources.eyes)])
+  if (cancelled()) return null
   const gl = canvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false })
 
   if (!gl) {

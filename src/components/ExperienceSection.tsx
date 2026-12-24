@@ -6,6 +6,7 @@ import { Ground, type Rgb } from '../lib/ground'
 import { Path } from '../lib/path'
 import { Alive } from '../lib/alive'
 import { gestureAt, idleAt, idleScript, PULL, TOUCH_SIDE, TOUCH_UP, type Gesture } from '../lib/idle'
+import { setTone } from '../lib/tone'
 import './experience.css'
 
 import run0 from '../assets/corrida/fase-0.webp'
@@ -123,6 +124,7 @@ export default function ExperienceSection() {
   const [tapped, setTapped] = useState(0)
   const touch = useRef<(done: () => void) => void>(done => done())
   const milestone = milestones[active]
+  useEffect(() => setTone('experiencia', INK[active]), [active])
   const toggle = () => touch.current(() => { setOpen(v => !v); setTapped(n => n + 1) })
 
   const travel = useRef(0)
@@ -430,6 +432,7 @@ export default function ExperienceSection() {
         img.style.opacity = stacked ? '1' : String(smooth(-w * 0.27, -w * 0.08, k * segment - x + img.offsetWidth * 0.46))
       })
       yearsRef.current!.style.transform = `translate3d(${-x * 0.62}px,0,0)`
+      track.style.backgroundColor = `rgb(${sky.join(' ')})`
       stage.style.setProperty('--sky', `rgb(${sky.join(' ')})`)
       stage.style.setProperty('--earth', `rgb(${earth.join(' ')})`)
       stage.style.setProperty('--ink', `rgb(${ink.join(' ')})`)

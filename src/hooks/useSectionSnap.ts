@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { documentTop, leap } from '../lib/leap'
+import { documentTop, followPage, returnTo } from '../lib/leap'
 
 const DURATION_MIN = 550
 const DURATION_MAX = 900
@@ -33,7 +33,7 @@ function useSectionSnap() {
     let frame = 0
     let timer = 0
     // Etapa em que a pessoa estava ao seguir a página: se voltar, encontra a mesma.
-    let left: { el: HTMLElement; start: number } | null = null
+    let left: { el: HTMLElement; stage: number } | null = null
 
     const snapPoints = () => {
       const vh = window.innerHeight
@@ -76,9 +76,9 @@ function useSectionSnap() {
       frame = requestAnimationFrame(step)
     }
 
-    const slideTo = async (target: number) => {
+    const during = async (move: Promise<void>) => {
       animating = true
-      await leap(target)
+      await move
       animating = false
       lockedUntil = performance.now() + COOLDOWN
     }
@@ -88,7 +88,7 @@ function useSectionSnap() {
 
     const onWheel = (e: WheelEvent) => {
       if (e.ctrlKey || Math.abs(e.deltaY) < Math.abs(e.deltaX)) return
-      if (animating || performance.now() < lockedUntil) {
+      if (animating || performance.now() < lockedUntil || document.documentElement.dataset.leap) {
         e.preventDefault()
         return
       }
@@ -111,14 +111,13 @@ function useSectionSnap() {
       const section = points[current]
       if (!section) return
 
-      if (onPageSide(e, section.el.dataset.snapPage)) {
-        const target = delta > 0
-          ? points.find((p, i) => i > current && p.el !== section.el)
-          : points.slice(0, current).reverse().find(p => p.el !== section.el)
-        if (!target) return
+      const first = points.findIndex(p => p.el === section.el)
+      const inStages = y >= points[first].start - 2 && y <= points[first].end + section.el.offsetHeight - window.innerHeight + 2
+      if (inStages && onPageSide(e, section.el.dataset.snapPage)) {
         e.preventDefault()
-        left = delta > 0 ? { el: section.el, start: section.start } : null
-        slideTo(delta > 0 ? target.start : target.end)
+        const stage = current - first
+        left = delta > 0 ? { el: section.el, stage } : null
+        during(followPage(section.el, delta > 0 ? 1 : -1, stage))
         return
       }
 
@@ -139,10 +138,11 @@ function useSectionSnap() {
         if (y + delta >= section.start) return
         e.preventDefault()
         const previous = points[current - 1]
-        if (previous && left?.el === previous.el && previous.el !== section.el) {
-          const back = points.find(p => p.el === left!.el && Math.abs(p.start - left!.start) < 4)
+        if (left && previous?.el === left.el && section.el !== left.el) {
+          const { el, stage } = left
           left = null
-          if (back && back !== previous) { slideTo(back.start); return }
+          during(returnTo(el, stage, Number(el.dataset.snapSteps)))
+          return
         }
         animateTo(previous ? previous.end : 0, previous && previous.el === section.el ? previous.travel : 0)
       }

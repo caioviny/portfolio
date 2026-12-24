@@ -374,18 +374,11 @@ a:focus-visible, button:focus-visible {
   animation: caretBlink 1s infinite;
 }
 
-/* Ida direta a uma seção: a tela atual sai e a de destino entra, sem atravessar o meio da página. */
-.dev-nav { view-transition-name: menu; }
-::view-transition-group(menu) { z-index: 2; }
-::view-transition-old(root), ::view-transition-new(root) {
-  animation: 0.68s cubic-bezier(0.65, 0, 0.35, 1) both;
-  mix-blend-mode: normal;
+/* Ida direta a uma seção: blocos na cor do destino cobrem a tela, a página troca por trás e eles saem. */
+.leap-wall { position: fixed; inset: 0; z-index: 900; display: flex; overflow: hidden; pointer-events: none; }
+.leap-wall i {
+  flex: 1; margin-right: -1px;
+  background: var(--tone);
+  box-shadow: 0 -16px 0 color-mix(in oklab, var(--tone) 62%, #fff), 0 16px 0 color-mix(in oklab, var(--tone) 70%, #0B1224);
 }
-[data-leap='down']::view-transition-old(root) { animation-name: leap-out-top; }
-[data-leap='down']::view-transition-new(root) { animation-name: leap-in-bottom; }
-[data-leap='up']::view-transition-old(root) { animation-name: leap-out-bottom; }
-[data-leap='up']::view-transition-new(root) { animation-name: leap-in-top; }
-@keyframes leap-out-top { to { transform: translateY(-100%); } }
-@keyframes leap-in-bottom { from { transform: translateY(100%); } }
-@keyframes leap-out-bottom { to { transform: translateY(100%); } }
-@keyframes leap-in-top { from { transform: translateY(-100%); } }
+.leap-wall i:nth-child(even) { background: color-mix(in oklab, var(--tone) 92%, #fff); }

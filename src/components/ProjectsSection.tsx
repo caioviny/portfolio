@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   AnimatePresence, motion, useInView, useMotionValueEvent, useReducedMotion,
-  useScroll, useSpring, useTransform, type Variants,
+  useMotionValue, useScroll, useSpring, useTransform, type Variants,
 } from 'framer-motion'
 import { ArrowDown, ChevronLeft, ChevronRight, Maximize2, Minimize2, Play } from 'lucide-react'
 import { projects } from '../data/projects'
 import ProjectScreen, { slidesOf } from './ProjectScreen'
 import Lightbox from './Lightbox'
-import { documentTop, leap } from '../lib/leap'
+import { documentTop, followPage, leap } from '../lib/leap'
+import { setTone } from '../lib/tone'
 import './projects.css'
 
 const LAST = projects.length - 1
@@ -83,6 +84,7 @@ export default function ProjectsSection() {
 
   const project = projects[active]
   const isOpen = openId === project.id
+  useEffect(() => setTone('projetos', project.accent), [project.accent])
   const slides = slidesOf(project)
   const total = slides.length + (project.video ? 1 : 0)
 
@@ -96,9 +98,42 @@ export default function ProjectsSection() {
 
   /* ── Rolagem → posição do cilindro ─────────────────────────────── */
   const { scrollYProgress } = useScroll({ target: trackRef, offset: ['start start', 'end end'] })
-  const position = useTransform(scrollYProgress, v => settle(v * LAST))
+  // Ao seguir a página pela lateral, o projeto atual fica preso na tela enquanto ela rola, sem passar pelos outros.
+  const held = useMotionValue(-1)
+  const position = useTransform([scrollYProgress, held], ([v, h]: number[]) => (h >= 0 ? h : settle(v * LAST)))
+
+  useEffect(() => {
+    const track = trackRef.current
+    if (!track) return
+    let frame = 0
+    const hold = (e: Event) => {
+      cancelAnimationFrame(frame)
+      const stage = (e as CustomEvent<number>).detail
+      held.set(stage)
+      setActive(stage)
+    }
+    // Só solta quando a rolagem já está no projeto preso, ou quando a seção saiu da tela.
+    const release = () => {
+      const until = performance.now() + 600
+      const check = () => {
+        const box = track.getBoundingClientRect()
+        const away = box.bottom <= 1 || box.top >= window.innerHeight - 1
+        if (away || Math.abs(scrollYProgress.get() * LAST - held.get()) < 0.01 || performance.now() > until) held.set(-1)
+        else frame = requestAnimationFrame(check)
+      }
+      frame = requestAnimationFrame(check)
+    }
+    track.addEventListener('prender-etapa', hold)
+    track.addEventListener('soltar-etapa', release)
+    return () => {
+      cancelAnimationFrame(frame)
+      track.removeEventListener('prender-etapa', hold)
+      track.removeEventListener('soltar-etapa', release)
+    }
+  }, [held, scrollYProgress])
 
   useMotionValueEvent(scrollYProgress, 'change', v => {
+    if (held.get() >= 0) return
     const next = Math.min(LAST, Math.max(0, Math.round(v * LAST)))
     if (next === active) return
     setDirection(next > active ? 1 : -1)
@@ -132,7 +167,7 @@ export default function ProjectsSection() {
       const index = projects.findIndex(p => p.id === (e as CustomEvent<string>).detail)
       const track = trackRef.current
       if (index < 0 || !track) return
-      leap(documentTop(track) + ((track.offsetHeight - window.innerHeight) / LAST) * index)
+      leap(documentTop(track) + ((track.offsetHeight - window.innerHeight) / LAST) * index, projects[index].accent)
       const until = performance.now() + 3000
       const wait = () => {
         if (Math.abs(scrollYProgress.get() * LAST - index) < 0.01) setOpenId(projects[index].id)
@@ -170,10 +205,7 @@ export default function ProjectsSection() {
     }
   }, [scrollYProgress, scrollToProject])
 
-  const nextSection = () => {
-    const track = trackRef.current
-    if (track) leap(documentTop(track) + track.offsetHeight)
-  }
+  const nextSection = () => { if (trackRef.current) followPage(trackRef.current, 1, active) }
 
   /* ── Maximizar / minimizar ─────────────────────────────────────── */
   const openAmount = useSpring(0, { stiffness: 130, damping: 22 })
@@ -249,7 +281,7 @@ export default function ProjectsSection() {
       className="p3-track"
       data-snap-steps={projects.length}
       data-snap-page={size.stacked ? 'bottom' : 'left'}
-      style={{ height: `calc(${LAST * STEP_VH}vh + 100vh)` }}
+      style={{ height: `calc(${LAST * STEP_VH}vh + 100vh)`, '--accent': project.accent } as React.CSSProperties}
       aria-label="Meus projetos"
     >
       <div

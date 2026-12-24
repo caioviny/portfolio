@@ -112,7 +112,7 @@ function SkillsSection() {
   const [mode, setMode] = useState<Mode>('simple')
 
   return (
-    <Section id="habilidades" className="bg-white">
+    <Section id="habilidades" className="bg-white" style={{ paddingTop: '6rem' }}>
       <style>{`
         .skill-card { height: 100%; border-radius: 15px; background: #fff; overflow: hidden; display: flex; flex-direction: column; }
 
@@ -165,7 +165,7 @@ function SkillsSection() {
         }
       `}</style>
 
-      <div style={{ maxWidth: 1200, margin: '0 auto', padding: '0 1.5rem', marginTop: '3rem', marginBottom: '4rem' }}>
+      <div style={{ maxWidth: 1200, margin: '0 auto', padding: '0 1.5rem', marginBottom: '4rem' }}>
         <CodeEyebrow command="npm ls --skills" />
         <h2 className="section-title">Habilidades</h2>
         <div className="section-title-underline" />

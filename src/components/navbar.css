@@ -1,0 +1,58 @@
+/* Menu em teclas: sem moldura, cada tecla é um bloco sólido solto sobre a cena. */
+.dev-nav {
+  --tone: #0066FF;
+  position: fixed; top: 0; left: 0; right: 0; z-index: 1000;
+  padding: 14px 1rem 0;
+  pointer-events: none;
+  view-transition-name: menu;
+  transition: transform 0.35s cubic-bezier(0.3, 0, 0.2, 1);
+}
+.dev-nav[data-hidden] { transform: translateY(-120%); }
+.dev-nav:focus-within { transform: none; }
+.keys { display: flex; align-items: flex-start; max-width: 1200px; margin: 0 auto; }
+.keys-row { display: flex; gap: 8px; margin-left: auto; list-style: none; }
+
+.key {
+  --edge: color-mix(in oklab, var(--tone) 46%, #fff);
+  --ring: 0 0 0 1px color-mix(in srgb, var(--tone) 16%, transparent);
+  position: relative;
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+  height: 42px; padding: 0 1rem;
+  border: 0; border-radius: 10px; cursor: pointer; pointer-events: auto;
+  font: 600 0.92rem/1 Inter, sans-serif; white-space: nowrap;
+  color: #14203B; background: #fff;
+  box-shadow: var(--ring), 0 5px 0 var(--edge), 0 12px 16px -8px color-mix(in srgb, var(--tone) 45%, transparent);
+  transition: transform 0.12s, box-shadow 0.12s, background-color 0.45s, color 0.45s;
+  -webkit-tap-highlight-color: transparent;
+}
+.key:hover { transform: translateY(2px); box-shadow: var(--ring), 0 3px 0 var(--edge), 0 8px 12px -8px color-mix(in srgb, var(--tone) 45%, transparent); }
+.key:active, .key[aria-current], .key[data-down] {
+  transform: translateY(5px);
+  box-shadow: inset 0 3px 0 color-mix(in oklab, var(--tone) 48%, #fff);
+}
+.key[aria-current], .key[data-down] { color: color-mix(in srgb, var(--tone) 72%, #0B1224); background: color-mix(in oklab, var(--tone) 26%, #fff); }
+.key:focus-visible { outline: 3px solid color-mix(in srgb, var(--tone) 55%, #fff); outline-offset: 3px; border-radius: 10px; }
+
+/* Contato é o Enter: a tecla colorida do teclado. */
+.key.is-enter { --ring: 0 0 #0000; --edge: color-mix(in srgb, var(--tone) 62%, #0B1224); color: #fff; background: var(--tone); }
+.key.is-enter[aria-current], .key.is-enter:active { color: #fff; background: color-mix(in srgb, var(--tone) 84%, #0B1224); box-shadow: inset 0 3px 0 color-mix(in srgb, var(--tone) 55%, #0B1224); }
+
+.key.is-logo { padding: 0 0.9rem; }
+.key.is-logo img { width: 74px; height: 30px; object-fit: cover; }
+.key.is-toggle { display: none; width: 46px; margin-left: auto; padding: 0; }
+.keys-board { display: none; }
+
+@media (max-width: 860px) {
+  .dev-nav { padding-top: 12px; }
+  .keys-row { display: none; }
+  .key.is-toggle { display: inline-flex; }
+  .keys-board {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 14px 10px;
+    margin-top: 16px; padding: 14px 14px 20px; border-radius: 16px; list-style: none; pointer-events: auto;
+    background: color-mix(in srgb, var(--tone) 24%, #fff);
+    box-shadow: 0 6px 0 color-mix(in srgb, var(--tone) 40%, #fff), 0 26px 40px -18px color-mix(in srgb, var(--tone) 60%, #0B1224);
+  }
+  .keys-board .key { width: 100%; height: 52px; font-size: 1rem; }
+  .keys-board li:last-child { grid-column: 1 / -1; }
+}
+@media (prefers-reduced-motion: reduce) { .dev-nav, .key { transition: none; } }
