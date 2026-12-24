@@ -1,205 +1,178 @@
-import { useState } from 'react'
-import { motion, AnimatePresence, useMotionTemplate, useTransform, type Variants } from 'framer-motion'
-import { CodeXml, Database, Map as MapIcon, Workflow, Wrench, Users, type LucideIcon } from 'lucide-react'
-import { skillCategories, type SkillCategory } from '../data/skills'
-import { categoryTitle } from '../data/skillGlossary'
-import Section from './Section'
-import CodeEyebrow from './CodeEyebrow'
-import EditorBar from './EditorBar'
-import useTilt from '../hooks/useTilt'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
+import { AnimatePresence, motion, useInView, useReducedMotion, useSpring, useTransform } from 'framer-motion'
+import { ChevronRight } from 'lucide-react'
+import { projects } from '../data/projects'
+import { qualities, skillGroups, type Skill, type SkillGroup } from '../data/skills'
+import { setTone } from '../lib/tone'
+import './skills.css'
 
-type Mode = 'simple' | 'code'
+interface Key extends Skill { group: SkillGroup }
+type Pick = { kind: 'skill'; key: Key } | { kind: 'group'; group: SkillGroup } | { kind: 'space' }
 
-const icons: Record<string, LucideIcon> = {
-  'Desenvolvimento': CodeXml,
-  'Banco de Dados': Database,
-  'Geoprocessamento': MapIcon,
-  'Power Platform': Workflow,
-  'Ferramentas': Wrench,
-  'Qualidades': Users,
-}
+const KEYS: Key[] = skillGroups.flatMap(group => group.skills.map(skill => ({ ...skill, group })))
+const HOME: Pick = { kind: 'skill', key: KEYS.find(k => k.name === 'QGIS')! }
+/** Enquanto ninguém mexe, o teclado mostra estas teclas sozinho. */
+const DEMO = ['QGIS', 'Python', 'Power Apps', 'PostGIS', 'React', 'QFieldCloud', 'Power BI', 'Docker']
+const SPACE_COLOR = '#3B36A8'
+const plain = (text: string) => text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '')
+const openProject = (id: string) => window.dispatchEvent(new CustomEvent('abrir-projeto', { detail: id }))
 
-const gridVariants: Variants = {
-  hidden: { opacity: 0 },
-  visible: { opacity: 1, transition: { staggerChildren: 0.1 } },
-}
+const colorOf = (pick: Pick) => (pick.kind === 'skill' ? pick.key.group.color : pick.kind === 'group' ? pick.group.color : SPACE_COLOR)
+const nameOf = (pick: Pick) => (pick.kind === 'skill' ? pick.key.name : pick.kind === 'group' ? pick.group.title : 'Como eu trabalho')
 
-const cardVariants: Variants = {
-  hidden: { opacity: 0, y: 40, rotateX: -10 },
-  visible: { opacity: 1, y: 0, rotateX: 0, transition: { type: 'spring', stiffness: 120, damping: 18 } },
-}
+/** Um teclado gigante: cada tecla é uma tecnologia, e a tela em cima explica para que ela serve. */
+export default function SkillsSection() {
+  const sectionRef = useRef<HTMLElement>(null)
+  const inView = useInView(sectionRef, { amount: 0.55 })
+  const arrived = useInView(sectionRef, { amount: 0.3, once: true })
+  const calm = useReducedMotion()
+  const [pick, setPick] = useState<Pick>(HOME)
+  const [down, setDown] = useState<string | null>(null)
+  const [typed, setTyped] = useState('')
+  const [touched, setTouched] = useState(false)
+  const color = colorOf(pick)
+  const group = pick.kind === 'group' ? pick.group : null
 
-const swap = {
-  initial: { opacity: 0, y: 8 },
-  animate: { opacity: 1, y: 0 },
-  exit: { opacity: 0, y: -8 },
-  transition: { duration: 0.2 },
-}
+  useEffect(() => setTone('habilidades', color), [color])
 
-const plain = (text: string) => text.normalize('NFD').replace(/[̀-ͯ]/g, '')
-const fileName = (title: string) => plain(title).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '')
-const varName = (title: string) =>
-  plain(title).split(/[^A-Za-z0-9]+/).filter(Boolean)
-    .map((w, i) => (i === 0 ? w.toLowerCase() : w[0].toUpperCase() + w.slice(1).toLowerCase())).join('')
+  const choose = useCallback((next: Pick, byPerson = true) => {
+    setPick(next)
+    if (byPerson) setTouched(true)
+  }, [])
 
-function withAlpha(hex: string, alpha: number) {
-  const n = parseInt(hex.slice(1), 16)
-  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`
-}
+  // Demonstração: uma tecla de cada vez, até a pessoa mexer.
+  useEffect(() => {
+    if (!inView || touched || calm) return
+    let i = 0
+    const timer = setInterval(() => {
+      const name = DEMO[++i % DEMO.length]
+      const key = KEYS.find(k => k.name === name)!
+      setDown(key.name)
+      choose({ kind: 'skill', key }, false)
+      setTimeout(() => setDown(null), 190)
+    }, 2600)
+    return () => clearInterval(timer)
+  }, [inView, touched, calm, choose])
 
-function SkillCard({ cat, mode }: { cat: SkillCategory; mode: Mode }) {
-  const tilt = useTilt({ maxX: 4, maxY: 5, liftPx: 5 })
+  // Digitar no teclado de verdade também aperta as teclas daqui.
+  useEffect(() => {
+    if (!inView) return
+    let text = '', timer = 0
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || !/^[a-zA-Z0-9]$/.test(e.key)) return
+      const next = text + e.key.toLowerCase()
+      const found = KEYS.find(k => plain(k.name).startsWith(next)) ? next : e.key.toLowerCase()
+      const key = KEYS.find(k => plain(k.name).startsWith(found))
+      text = found
+      setTyped(found)
+      clearTimeout(timer)
+      timer = window.setTimeout(() => { text = ''; setTyped('') }, 1300)
+      if (!key) return
+      setDown(key.name)
+      setTimeout(() => setDown(null), 150)
+      choose({ kind: 'skill', key })
+    }
+    window.addEventListener('keydown', onKey)
+    return () => { clearTimeout(timer); window.removeEventListener('keydown', onKey) }
+  }, [inView, choose])
 
-  const glow = useTransform(tilt.hover, v => withAlpha(cat.color, 0.12 + v * 0.75))
-  const border = useMotionTemplate`radial-gradient(340px circle at ${tilt.posX} ${tilt.posY}, ${glow}, rgba(15, 23, 42, 0.08) 55%)`
-  const shadowColor = useTransform(tilt.hover, v => withAlpha(cat.color, v * 0.35))
-  const shadow = useMotionTemplate`0 22px 44px -22px ${shadowColor}`
+  // O teclado inclina de leve com o mouse.
+  const px = useSpring(0, { stiffness: 90, damping: 18 }), py = useSpring(0, { stiffness: 90, damping: 18 })
+  const turn = useTransform([px, py], ([x, y]: number[]) => `rotateX(${34 - y * 7}deg) rotateY(${x * 9}deg) rotateZ(${x * -1.5}deg)`)
+  const onMove = (e: PointerEvent) => {
+    if (e.pointerType !== 'mouse' || calm) return
+    px.set(e.clientX / window.innerWidth - 0.5)
+    py.set(e.clientY / window.innerHeight - 0.5)
+  }
 
-  const Icon = icons[cat.title] ?? CodeXml
-  const chipStyle = { '--skill-color': cat.color, '--skill-bg': cat.bgColor } as React.CSSProperties
+  const uses = useMemo(() => {
+    const ids = pick.kind === 'skill' ? pick.key.projects ?? [] : pick.kind === 'group' ? [...new Set(pick.group.skills.flatMap(s => s.projects ?? []))] : []
+    return ids.map(id => projects.find(p => p.id === id)!).filter(Boolean)
+  }, [pick])
+
+  const name = nameOf(pick)
+  const what = pick.kind === 'skill' ? pick.key.what : pick.kind === 'group' ? pick.group.what : 'O que levo para a equipe, além do código.'
 
   return (
-    <motion.div variants={cardVariants} style={{ perspective: 1000 }}>
-      <motion.div
-        {...tilt.handlers}
-        style={{
-          rotateX: tilt.rotateX,
-          rotateY: tilt.rotateY,
-          y: tilt.lift,
-          padding: 1,
-          borderRadius: 16,
-          background: border,
-          boxShadow: shadow,
-          height: '100%',
-        }}
-      >
-        <div className="skill-card">
-          <EditorBar
-            file={`skills/${fileName(cat.title)}.ts`}
-            right={<span style={{ color: cat.color }}>{cat.skills.length} itens</span>}
-          />
-
-          <AnimatePresence mode="wait" initial={false}>
-            {mode === 'simple' ? (
-              <motion.div key="simple" className="skill-simple" {...swap}>
-                <div className="skill-head">
-                  <span className="skill-icon" style={{ color: cat.color, background: cat.bgColor, borderColor: withAlpha(cat.color, 0.25) }}>
-                    <Icon size={20} />
-                  </span>
-                  <h3>{categoryTitle[cat.title] ?? cat.title}</h3>
-                </div>
-                <div className="skill-chips">
-                  {cat.skills.map(skill => <span key={skill} className="skill-chip" style={chipStyle}>{skill}</span>)}
-                </div>
-              </motion.div>
-            ) : (
-              <motion.div key="code" className="skill-code" {...swap}>
-                <div><span className="skill-kw">export const</span> <span style={{ color: cat.color, fontWeight: 600 }}>{varName(cat.title)}</span> <span className="skill-punct">= [</span></div>
-                <div className="skill-tokens">
-                  {cat.skills.map(skill => <span key={skill} className="skill-token" style={chipStyle}>'{skill}'</span>)}
-                </div>
-                <div><span className="skill-punct">]</span></div>
-              </motion.div>
+    <section
+      id="habilidades"
+      ref={sectionRef}
+      className="kb"
+      data-arrived={arrived || undefined}
+      style={{ '--tone': color } as CSSProperties}
+      onPointerMove={onMove}
+      aria-label="Habilidades"
+    >
+      <div className="kb-screen" aria-live="polite">
+        <h2 className="kb-heading">Habilidades</h2>
+        <p className="kb-hint" data-typing={typed || undefined}>{typed ? <>{typed}<i /></> : 'Aponte, toque ou digite o nome de uma tecnologia no seu teclado'}</p>
+        <AnimatePresence mode="popLayout" initial={false}>
+          <motion.div
+            key={name}
+            className="kb-show"
+            initial={calm ? { opacity: 0 } : { opacity: 0, y: 46, rotateX: -50 }}
+            animate={{ opacity: 1, y: 0, rotateX: 0, transition: { type: 'spring', stiffness: 260, damping: 24 } }}
+            exit={calm ? { opacity: 0 } : { opacity: 0, y: -36, rotateX: 45, transition: { duration: 0.14 } }}
+          >
+            <h3 className="kb-name" data-long={name.length > 15 || undefined}>{name}</h3>
+            <p className="kb-what">{what}</p>
+            {pick.kind === 'space' && <ul className="kb-qualities">{qualities.map(q => <li key={q}>{q}</li>)}</ul>}
+            {uses.length > 0 && (
+              <p className="kb-uses">
+                <span>Usei em</span>
+                {uses.map(p => <button key={p.id} onClick={() => openProject(p.id)}>{p.name}<ChevronRight size={14} aria-hidden="true" /></button>)}
+              </p>
             )}
-          </AnimatePresence>
-        </div>
-      </motion.div>
-    </motion.div>
-  )
-}
+          </motion.div>
+        </AnimatePresence>
+      </div>
 
-function SkillsSection() {
-  const [mode, setMode] = useState<Mode>('simple')
-
-  return (
-    <Section id="habilidades" className="bg-white" style={{ paddingTop: '6rem' }}>
-      <style>{`
-        .skill-card { height: 100%; border-radius: 15px; background: #fff; overflow: hidden; display: flex; flex-direction: column; }
-
-        /* Modo linguagem simples */
-        .skill-simple { flex: 1; display: flex; flex-direction: column; gap: 1rem; padding: 1.25rem 1.3rem 1.4rem; }
-        .skill-head { display: flex; align-items: center; gap: 0.75rem; }
-        .skill-icon { flex-shrink: 0; width: 42px; height: 42px; border-radius: 12px; border: 1px solid; display: inline-flex; align-items: center; justify-content: center; }
-        .skill-head h3 { font-family: Poppins, sans-serif; font-weight: 600; font-size: 1.08rem; color: #1A1A1A; line-height: 1.3; }
-        .skill-chips { display: flex; flex-wrap: wrap; gap: 0.45rem; }
-        .skill-chip {
-          font-family: Inter, sans-serif;
-          font-size: 0.82rem;
-          font-weight: 500;
-          line-height: 1;
-          color: var(--skill-color);
-          background: var(--skill-bg);
-          border: 1px solid color-mix(in srgb, var(--skill-color) 22%, transparent);
-          padding: 0.42rem 0.75rem;
-          border-radius: 999px;
-          cursor: default;
-          transition: background 0.2s, color 0.2s, transform 0.2s, box-shadow 0.2s;
-        }
-        .skill-chip:hover {
-          background: var(--skill-color);
-          color: #fff;
-          transform: translateY(-2px);
-          box-shadow: 0 6px 14px -6px var(--skill-color);
-        }
-
-        /* Modo código */
-        .skill-code { flex: 1; padding: 1.1rem 1.25rem 1.3rem; font-family: var(--mono); font-size: 0.85rem; line-height: 1.6; display: flex; flex-direction: column; gap: 0.6rem; }
-        .skill-kw { color: #7C3AED; }
-        .skill-punct { color: #9CA3AF; }
-        .skill-tokens { display: flex; flex-wrap: wrap; gap: 0.45rem; padding-left: 1rem; }
-        .skill-token { font-size: 0.8rem; color: var(--skill-color); background: var(--skill-bg); border: 1px solid color-mix(in srgb, var(--skill-color) 22%, transparent); padding: 0.3rem 0.65rem; border-radius: 6px; }
-
-        /* Alternador simples / código */
-        .skill-toggle { display: inline-flex; padding: 4px; border-radius: 999px; background: #F3F4F6; border: 1px solid #E5E7EB; margin: -1.5rem auto 2.5rem; }
-        .skill-toggle .label-short { display: none; }
-        .skill-toggle button { position: relative; display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.5rem 1rem; border: 0; border-radius: 999px; background: transparent; font-family: Inter, sans-serif; font-size: 0.85rem; font-weight: 500; color: #6B7280; cursor: pointer; white-space: nowrap; transition: color 0.2s; }
-        .skill-toggle button[aria-pressed="true"] { color: #111827; }
-        .skill-toggle-bg { position: absolute; inset: 0; border-radius: 999px; background: #fff; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.1); }
-        .skill-toggle button > span { position: relative; }
-        .skill-toggle .mono { font-family: var(--mono); font-weight: 600; color: #0066FF; }
-
-        @media (max-width: 480px) {
-          .skill-toggle button { padding: 0.5rem 0.9rem; font-size: 0.82rem; }
-          .skill-toggle .label-long { display: none; }
-          .skill-toggle .label-short { display: inline; }
-        }
-      `}</style>
-
-      <div style={{ maxWidth: 1200, margin: '0 auto', padding: '0 1.5rem', marginBottom: '4rem' }}>
-        <CodeEyebrow command="npm ls --skills" />
-        <h2 className="section-title">Habilidades</h2>
-        <div className="section-title-underline" />
-        <p className="section-subtitle">Tecnologias e competências que domino</p>
-
-        <div style={{ textAlign: 'center' }}>
-          <div className="skill-toggle" role="group" aria-label="Modo de exibição das habilidades">
-            {([['simple', 'Aa', 'Linguagem simples', 'Simples'], ['code', '</>', 'Ver como código', 'Código']] as const).map(([value, glyph, label, short]) => (
-              <button key={value} type="button" aria-pressed={mode === value} onClick={() => setMode(value)}>
-                {mode === value && <motion.span layoutId="skill-toggle-bg" className="skill-toggle-bg" transition={{ type: 'spring', stiffness: 400, damping: 32 }} />}
-                <span className="mono">{glyph}</span>
-                <span className="label-long">{label}</span>
-                <span className="label-short">{short}</span>
+      <div className="kb-scene">
+        <motion.div className="kb-board" style={{ transform: calm ? undefined : turn }}>
+          <span className="kb-case" aria-hidden="true" />
+          <div className="kb-row is-groups" role="group" aria-label="Áreas">
+            {skillGroups.map((g, i) => (
+              <button
+                key={g.id}
+                className="kb-key is-group"
+                style={{ '--key': g.color, '--i': i } as CSSProperties}
+                aria-pressed={group?.id === g.id}
+                onClick={() => choose({ kind: 'group', group: g })}
+              >
+                <span>{g.short}</span>
               </button>
             ))}
           </div>
-        </div>
-
-        <motion.div
-          variants={gridVariants}
-          initial="hidden"
-          whileInView="visible"
-          viewport={{ once: true, margin: '-50px' }}
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 320px), 1fr))',
-            gap: '1.5rem',
-          }}
-        >
-          {skillCategories.map(cat => <SkillCard key={cat.title} cat={cat} mode={mode} />)}
+          <div className="kb-row is-skills" role="group" aria-label="Tecnologias">
+            {KEYS.map((key, i) => {
+              const on = pick.kind === 'skill' && pick.key.name === key.name
+              return (
+                <button
+                  key={key.name}
+                  className="kb-key"
+                  style={{ '--key': key.group.color, '--i': 5 + (i % 10) + Math.floor(i / 10) * 2 } as CSSProperties}
+                  data-long={key.name.split(' ').some(word => word.length > 9) || undefined}
+                  data-on={on || undefined}
+                  data-lit={group?.id === key.group.id || undefined}
+                  data-dim={(group && group.id !== key.group.id) || undefined}
+                  data-down={down === key.name || undefined}
+                  aria-pressed={on}
+                  onPointerEnter={e => { if (e.pointerType === 'mouse') choose({ kind: 'skill', key }) }}
+                  onFocus={() => choose({ kind: 'skill', key })}
+                  onClick={() => choose({ kind: 'skill', key })}
+                >
+                  <span>{key.name}</span>
+                </button>
+              )
+            })}
+          </div>
+          <div className="kb-row is-space">
+            <button className="kb-key is-bar" style={{ '--key': SPACE_COLOR, '--i': 18 } as CSSProperties} aria-pressed={pick.kind === 'space'} data-on={pick.kind === 'space' || undefined} onClick={() => choose({ kind: 'space' })}>
+              <span>Como eu trabalho</span>
+            </button>
+          </div>
         </motion.div>
       </div>
-    </Section>
+    </section>
   )
 }
-
-export default SkillsSection

@@ -19,6 +19,11 @@
 .hero-cta .btn-outline { background: #fff; }
 .hero-cta .btn-outline:hover { background: var(--blue); }
 
+/* O dedo dele encostou: o botão afunda e a cor se espalha. */
+.hero-cta .is-tapped { transform: scale(0.95); animation: hero-tap 0.42s ease-out; }
+@keyframes hero-tap { from { box-shadow: 0 0 0 0 rgb(0 102 255 / 0.5); } to { box-shadow: 0 0 0 16px rgb(0 102 255 / 0); } }
+@media (min-width: 1240px) { .hero:not(.is-tall) .hero-cta { flex-wrap: nowrap; width: max-content; } }
+
 .hero.is-tall .hero-name { white-space: normal; }
 .hero.is-tall .hero-name .word { display: block; }
 .hero.is-tall .hero-text { z-index: 4; left: 22px; right: 22px; }

@@ -6,6 +6,7 @@ export const ART = { width: 2400, height: 1350, hair: 308, desk: 1066 }
 // Recortes dentro da arte, em pixels: x, y, largura, altura.
 const HANDS = [864, 864, 672, 378]
 const EYES = [1032, 405, 336, 180]
+const MOUTH = [1032, 445, 336, 200]
 const TILES = [4, 3]
 
 /**
@@ -21,6 +22,7 @@ export const PLAY = {
   wave: [...beat(range(0, 7), 62), ...beat([...range(8, 15), ...range(14, 8), ...range(9, 15), ...range(14, 8)], 58), ...beat(range(7, 0), 66)],
   mouse: [...beat(range(0, 5), 80), ...beat([...range(6, 15), ...range(6, 15)], 105), [5, 420] as [number, number], ...beat(range(5, 0), 80)],
   coffee: [...beat(range(0, 8), 78), [8, 160] as [number, number], ...beat(range(9, 18), 76), ...beat(range(19, 23), 110), [23, 900] as [number, number], ...beat(range(22, 19), 110), ...beat(range(18, 8), 76), [8, 140] as [number, number], ...beat(range(7, 0), 78)],
+  tap: [...beat(range(0, 6), 46), [7, 150] as [number, number], ...beat(range(6, 0), 58)],
   think: [...beat(range(0, 9), 88), ...beat([...range(10, 17), ...range(16, 10), ...range(11, 17)], 150), ...beat(range(9, 0), 84)],
 }
 
@@ -29,7 +31,8 @@ const vec4 = (r: number[]) => `vec4(${r.map(n => n.toFixed(1)).join(', ')})`
 const FRAGMENT = `
 precision highp float;
 varying vec2 v;
-uniform sampler2D plate, hands, eyes, action, gate;
+uniform sampler2D plate, hands, eyes, action, gate, mouth;
+uniform vec2 mood;
 uniform vec4 box, cell;
 uniform float acting;
 uniform vec4 view;
@@ -38,6 +41,7 @@ uniform float time, lid, key, fade;
 const vec2 ART = vec2(${ART.width}.0, ${ART.height}.0);
 const vec4 H = ${vec4(HANDS)};
 const vec4 E = ${vec4(EYES)};
+const vec4 M = ${vec4(MOUTH)};
 
 vec4 still(vec2 p) {
   vec2 h = (p - H.xy) / H.zw;
@@ -45,8 +49,13 @@ vec4 still(vec2 p) {
     vec2 tile = vec2(mod(key, ${TILES[0]}.0), floor(key / ${TILES[0]}.0));
     return texture2D(hands, (tile + h) / vec2(${TILES[0]}.0, ${TILES[1]}.0));
   }
-  vec2 e = (p - E.xy) / E.zw;
   vec4 c = texture2D(plate, p / ART);
+  vec2 m = (p - M.xy) / M.zw;
+  if (mood.y > 0.004 && m.x > 0.0 && m.y > 0.0 && m.x < 1.0 && m.y < 1.0) {
+    vec4 l = texture2D(mouth, vec2(m.x, (mood.x + m.y) / 4.0)) * mood.y;
+    c = c * (1.0 - l.a) + l;
+  }
+  vec2 e = (p - E.xy) / E.zw;
   if (lid > 0.5 && e.x > 0.0 && e.y > 0.0 && e.x < 1.0 && e.y < 1.0) {
     vec4 l = texture2D(eyes, vec2(e.x, (lid - 1.0 + e.y) / 3.0));
     c = c * (1.0 - l.a) + l;
@@ -111,8 +120,23 @@ function lidAt(time: number) {
   return LIDS.find(([end]) => at < end)?.[1] ?? 0
 }
 
-export async function createDesk(canvas: HTMLCanvasElement, sources: { plate: string; hands: string; eyes: string }, cancelled = () => false) {
-  const [plate, hands, eyes] = await Promise.all([load(sources.plate), load(sources.hands), load(sources.eyes)])
+/** Micro expressões: meio sorriso, sorriso de canto, lábios apertados e boca entreaberta. Entram e saem devagar. */
+const MOODS = [0, 3, 1, 2, 0, 1, 3, 2]
+const ease = (a: number, b: number, v: number) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t) }
+function moodAt(time: number) {
+  const at = time % 5.3
+  return { row: MOODS[Math.floor(time / 5.3) % MOODS.length], amount: ease(0.7, 1.15, at) * (1 - ease(3, 3.7, at)) }
+}
+
+interface Media { action: Action; sheet: HTMLImageElement; gate: HTMLImageElement }
+interface Run { play: Action['play']; since: number; speed: number; cue: number; onCue?: () => void; done: () => void }
+
+export async function createDesk(
+  canvas: HTMLCanvasElement,
+  sources: { plate: string; hands: string; eyes: string; mouth: string },
+  cancelled = () => false,
+) {
+  const [plate, hands, eyes, mouth] = await Promise.all([sources.plate, sources.hands, sources.eyes, sources.mouth].map(load))
   if (cancelled()) return null
   const gl = canvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false })
 
@@ -126,13 +150,15 @@ export async function createDesk(canvas: HTMLCanvasElement, sources: { plate: st
       },
       // Sem placa de vídeo fica só a imagem parada.
       perform: (_action: Action, _start: Promise<unknown>) => new Promise<void>(() => {}),
+      prepare: (_action: Action) => {},
+      tap: (_action: Action, onTouch: () => void) => onTouch(),
     }
   }
 
   const uniforms: Record<string, WebGLUniformLocation | null> = {}
   const textures: WebGLTexture[] = []
   // Ação carregada na placa de vídeo (uma por vez, para não pesar no celular) e o quadro atual dela.
-  let staged: { action: Action; sheet: HTMLImageElement; gate: HTMLImageElement } | null = null
+  let staged: Media | null = null
   let frame = -1
 
   const upload = (unit: number, image: HTMLImageElement) => {
@@ -159,39 +185,76 @@ export async function createDesk(canvas: HTMLCanvasElement, sources: { plate: st
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
     gl.enableVertexAttribArray(0)
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
-    for (const name of ['view', 'texel', 'time', 'lid', 'key', 'fade', 'box', 'cell', 'acting']) uniforms[name] = gl.getUniformLocation(program, name)
-    ;['plate', 'hands', 'eyes', 'action', 'gate'].forEach((name, unit) => {
+    for (const name of ['view', 'texel', 'time', 'lid', 'key', 'fade', 'box', 'cell', 'acting', 'mood']) uniforms[name] = gl.getUniformLocation(program, name)
+    ;['plate', 'hands', 'eyes', 'action', 'gate', 'mouth'].forEach((name, unit) => {
       textures[unit] = gl.createTexture()!
       gl.uniform1i(gl.getUniformLocation(program, name), unit)
     })
     ;[plate, hands, eyes].forEach((image, unit) => upload(unit, image))
+    upload(5, mouth)
     if (staged) { upload(3, staged.sheet); upload(4, staged.gate) }
   }
   setup()
   canvas.addEventListener('webglcontextlost', e => e.preventDefault())
   canvas.addEventListener('webglcontextrestored', setup)
 
+  const media = new Map<Action, Promise<Media>>()
+  const fetchMedia = async (action: Action): Promise<Media> => {
+    const [sheet, gate] = await Promise.all([load(action.sheet), load(action.gate)])
+    await sheet.decode().catch(() => {})
+    return { action, sheet, gate }
+  }
+  const stage = (next: Media) => {
+    if (staged === next) return
+    staged = next
+    upload(3, next.sheet)
+    upload(4, next.gate)
+  }
+
   // Relógio da digitação: para no quadro 0 durante uma ação e recomeça de onde a ação devolve as mãos.
   let typedFrom = 0
   let key = 0
-  let actingSince = -1
-  let wanted: (() => void) | null = null
-  let done: (() => void) | null = null
+  let clock = 0
+  let run: Run | null = null
+  /** Próxima ação da rotina, já na placa, esperando a digitação passar pela pose inicial. */
+  let next: { media: Media; begin: () => void } | null = null
+  let tapping = false
+  const mood = { row: 0, amount: 0 }
+
+  const start = (action: Action, cue = -1, onCue?: () => void) => new Promise<void>(done => {
+    run = { play: action.play, since: clock, speed: 1, cue, onCue, done }
+  })
+  /** Encurta a ação em curso: vai para o trecho de volta que passa pelo quadro atual, mais rápido. */
+  const hurry = () => {
+    if (!run) return
+    let back = run.play.length - 1
+    while (back > 0 && run.play[back][0] !== frame) back--
+    run.speed = 3.2
+    run.since = clock - run.play.slice(0, back).reduce((sum, [, ms]) => sum + ms, 0) / 1000 / run.speed
+  }
 
   return {
     render(view: DeskView, time: number, tall = false) {
-      if (actingSince < 0) {
+      const dt = Math.min(0.1, Math.max(0, time - clock))
+      clock = time
+      if (!run) {
         key = keyAt(time - typedFrom)
         // A ação parte da mesma pose do quadro 0: espera a digitação passar por ele.
-        if (wanted && staged && key === 0) { actingSince = time; wanted(); wanted = null }
+        if (next && !tapping && key === 0) { const { begin } = next; next = null; begin() }
       }
-      if (actingSince >= 0 && staged) {
-        let left = (time - actingSince) * 1000
-        const step = staged.action.play.find(([, ms]) => (left -= ms) < 0)
-        frame = step ? step[0] : -1
+      if (run) {
+        let left = (time - run.since) * 1000 * run.speed
+        const at = run.play.findIndex(([, ms]) => (left -= ms) < 0)
+        frame = at < 0 ? -1 : run.play[at][0]
         key = 0
-        if (!step) { actingSince = -1; typedFrom = time; done?.(); done = null }
+        if (run.onCue && (at < 0 || at >= run.cue)) { run.onCue(); run.onCue = undefined }
+        if (at < 0) { const { done } = run; run = null; typedFrom = time; done() }
       }
+      const wish = moodAt(time)
+      if (mood.amount < 0.02) mood.row = wish.row
+      const target = run || tapping || mood.row !== wish.row ? 0 : wish.amount
+      mood.amount += (target - mood.amount) * Math.min(1, dt * 11)
+
       gl.viewport(0, 0, canvas.width, canvas.height)
       gl.clearColor(0, 0, 0, 0)
       gl.clear(gl.COLOR_BUFFER_BIT)
@@ -200,6 +263,7 @@ export async function createDesk(canvas: HTMLCanvasElement, sources: { plate: st
       gl.uniform1f(uniforms.time, time)
       gl.uniform1f(uniforms.key, key)
       gl.uniform1f(uniforms.fade, tall ? 1 : 0)
+      gl.uniform2f(uniforms.mood, mood.row, mood.amount)
       gl.uniform1f(uniforms.acting, frame >= 0 ? 1 : 0)
       if (frame >= 0 && staged) {
         const { box, cols, rows } = staged.action
@@ -209,17 +273,35 @@ export async function createDesk(canvas: HTMLCanvasElement, sources: { plate: st
       gl.uniform1f(uniforms.lid, frame < 0 && time > 1 ? lidAt(time) : 0)
       gl.drawArrays(gl.TRIANGLES, 0, 3)
     },
-    /** Carrega a ação, espera a hora de `start` e a executa na próxima passagem da digitação pela pose inicial. */
-    async perform(action: Action, start: Promise<unknown>) {
-      const [sheet, gate] = await Promise.all([load(action.sheet), load(action.gate)])
-      await sheet.decode().catch(() => {})
-      staged = { action, sheet, gate }
-      upload(3, sheet)
-      upload(4, gate)
-      await start
-      const finished = new Promise<void>(resolve => { done = resolve })
-      await new Promise<void>(resolve => { wanted = resolve })
-      await finished
+    /** Carrega a ação, espera a hora de `ready` e a executa na próxima passagem da digitação pela pose inicial. */
+    async perform(action: Action, ready: Promise<unknown>) {
+      const loaded = await fetchMedia(action)
+      if (!run && !tapping) stage(loaded)
+      await ready
+      await new Promise<void>(begin => { next = { media: loaded, begin } })
+      stage(loaded)
+      await start(action)
+    },
+    /** Deixa a ação carregada para responder na hora. */
+    prepare(action: Action) {
+      if (!media.has(action)) media.set(action, fetchMedia(action))
+    },
+    /** Responde a um clique: larga o que estiver fazendo, estica o braço e chama `onTouch` quando o dedo encosta. */
+    async tap(action: Action, onTouch: () => void) {
+      this.prepare(action)
+      const loaded = await Promise.race([media.get(action)!.catch(() => null), new Promise<null>(late => setTimeout(late, 250, null))])
+      if (!loaded || tapping) return onTouch()
+      tapping = true
+      if (run) {
+        const { done } = run
+        const free = new Promise<void>(resolve => { run!.done = () => { done(); resolve() } })
+        hurry()
+        await free
+      }
+      stage(loaded)
+      await start(action, action.play.findIndex(([n]) => n === 7), onTouch)
+      if (next) stage(next.media)
+      tapping = false
     },
   }
 }
