@@ -22,7 +22,7 @@ const ROUTINE = [
 /** Toque nos botões: quatro alcances do braço. `tip` é onde o dedo encosta, em pixels da arte. */
 const REACH = [
   { tip: 744, name: 't4', x: 700 }, { tip: 584, name: 't3', x: 540 }, { tip: 414, name: 't2', x: 370 }, { tip: 274, name: 't1', x: 230 },
-].map(({ tip, name, x }) => ({ tip, action: action(name, PLAY.tap, [x, 188, 1500 - x, 1064], 3, 3) })).filter(r => r.action.sheet)
+].map(({ tip, name, x }) => ({ tip, action: action(name, PLAY.tap, [x, 188, (name === 't4' ? 1500 : 1580) - x, 1064], 3, 3) })).filter(r => r.action.sheet)
 const TIP_Y = 788
 const PAUSE = 7000 // ms digitando entre uma ação e outra
 
@@ -172,7 +172,7 @@ export default function HeroSection() {
         const touch = () => {
           button.classList.add('is-tapped')
           setTimeout(() => button.classList.remove('is-tapped'), 420)
-          act()
+          setTimeout(act, 170) // o toque aparece antes de a página sair
         }
         if (reach) stage.tap(reach, touch)
         else act()
