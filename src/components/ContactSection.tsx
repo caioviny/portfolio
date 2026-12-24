@@ -1,251 +1,203 @@
-import { motion } from 'framer-motion'
-import { Mail, Linkedin, Github, ArrowRight, MessageSquare } from 'lucide-react'
-import Section from './Section'
-import EditorBar from './EditorBar'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from 'react'
+import { AnimatePresence, motion, useInView, useMotionTemplate, useReducedMotion, useSpring, useTransform } from 'framer-motion'
+import { Check, ChevronRight, Copy, Github, Linkedin, Mail, MapPin, type LucideIcon } from 'lucide-react'
+import { fitQuad } from '../lib/quad'
+import phone from '../assets/contato/celular.webp'
+import leftArm from '../assets/contato/esquerdo.webp'
+import rightArm from '../assets/contato/direito.webp'
+import body from '../assets/contato/corpo.webp'
+import avatar from '../assets/contato/avatar.webp'
+import './contact.css'
 
-function ContactSection() {
-  const contactLinks = [
-    { 
-      icon: <Mail size={22} />, 
-      label: 'Email', 
-      desc: 'caiotdev@gmail.com',
-      href: 'mailto:caiotdev@gmail.com',
-      color: '#0066FF' // Blue
-    },
-    { 
-      icon: <Linkedin size={22} />, 
-      label: 'LinkedIn', 
-      desc: 'in/caio-t-665bb9288',
-      href: 'https://www.linkedin.com/in/caio-t-665bb9288/',
-      color: '#0077B5' 
-    },
-    { 
-      icon: <Github size={22} />, 
-      label: 'GitHub', 
-      desc: '@caioviny',
-      href: 'https://github.com/caioviny',
-      color: '#7C3AED' // Purple
-    },
-  ]
+const EMAIL = 'caiotdev@gmail.com'
+const CONTACTS: { label: string; value: string; href: string; color: string; Icon: LucideIcon }[] = [
+  { label: 'E-mail', value: EMAIL, href: `mailto:${EMAIL}`, color: '#E5484D', Icon: Mail },
+  { label: 'LinkedIn', value: 'in/caio-t-665bb9288', href: 'https://www.linkedin.com/in/caio-t-665bb9288/', color: '#0A66C2', Icon: Linkedin },
+  { label: 'GitHub', value: '@caioviny', href: 'https://github.com/caioviny', color: '#1F2328', Icon: Github },
+]
 
-  const getRgbColor = (hex: string) => {
-    if (hex === '#0066FF') return '0,102,255'
-    if (hex === '#25D366') return '37,211,102'
-    if (hex === '#0077B5') return '0,119,181'
-    return '124,58,237'
-  }
+/**
+ * A cena foi renderizada em camadas de um quadro de 2000 x 1600: celular, braço que segura, mão que toca e corpo.
+ * Entre o celular e as mãos entra a tela, que é HTML encaixado nos quatro cantos do vidro.
+ */
+const LAYERS = {
+  phone: { src: phone, box: [740, 340, 320, 540] },
+  left: { src: leftArm, box: [680, 560, 660, 660] },
+  right: { src: rightArm, box: [860, 480, 620, 660] },
+  body: { src: body, box: [900, 300, 820, 1300] },
+}
+const GLASS: [number, number][] = [[795.6, 402.9], [987.2, 396.4], [1003.3, 816.5], [814.3, 828.9]]
+/** Onde está a ponta do dedo na imagem, e o cotovelo em torno do qual o braço gira. */
+const TIP = [971.3, 599.3], ELBOW = [1480, 1070]
+/** Tela do celular, em pixels de layout. */
+const SCREEN = { w: 240, h: 519, rowTop: 128, row: 58, gap: 9 }
+const SPRING = { stiffness: 210, damping: 24, mass: 0.7 }
 
-  return (
-    <Section id="contato" style={{ 
-      background: '#0A0F1C', 
-      padding: '6rem 0 4rem',
-      // junto com o rodapé, ocupa a tela inteira
-      minHeight: 'calc(100svh - 77px)',
-      display: 'grid',
-      alignItems: 'center',
-      position: 'relative',
-      overflow: 'hidden'
-    }}>
-      
-      {/* INJEÇÃO DE CSS DE ALTA PERFORMANCE PARA O BACKGROUND TECH */}
-      <style>{`
-        /* GRADE DIGITAL ESCURA */
-        .tech-grid-bg {
-          position: absolute;
-          top: 0;
-          left: 0;
-          width: 100%;
-          height: 100%;
-          z-index: 0;
-          pointer-events: none;
-          opacity: 0.25;
-          background-image: 
-            linear-gradient(to right, rgba(0, 102, 255, 0.1) 1px, transparent 1px),
-            linear-gradient(to bottom, rgba(0, 102, 255, 0.1) 1px, transparent 1px);
-          background-size: 60px 60px;
-          animation: gridScrollDynamic 25s linear infinite;
-        }
-
-        @keyframes gridScrollDynamic {
-          from { background-position: 0 0; }
-          to { background-position: 60px 60px; }
-        }
-
-        /* PARTÍCULAS DE LUZ FLUTUANTES (GLOWING ORBS) */
-        .particle-orb {
-          position: absolute;
-          border-radius: 50%;
-          mix-blend-mode: screen;
-          pointer-events: none;
-          z-index: 0;
-          filter: blur(40px);
-        }
-
-        .orb-1 {
-          width: 6px;
-          height: 6px;
-          background: #0066FF;
-          box-shadow: 0 0 20px #0066FF, 0 0 40px #0066FF;
-          animation: floatParticle1 12s ease-in-out infinite alternate;
-        }
-
-        .orb-2 {
-          width: 8px;
-          height: 8px;
-          background: #7C3AED;
-          box-shadow: 0 0 20px #7C3AED, 0 0 40px #7C3AED;
-          animation: floatParticle2 16s ease-in-out infinite alternate;
-        }
-
-        .orb-3 {
-          width: 5px;
-          height: 5px;
-          background: #25D366;
-          box-shadow: 0 0 15px #25D366;
-          animation: floatParticle3 10s ease-in-out infinite alternate;
-        }
-
-        @keyframes floatParticle1 {
-          0% { top: 20%; left: 15%; transform: scale(1) translate(0, 0); opacity: 0.3; }
-          50% { opacity: 0.8; }
-          100% { top: 45%; left: 35%; transform: scale(1.5) translate(40px, -30px); opacity: 0.4; }
-        }
-
-        @keyframes floatParticle2 {
-          0% { bottom: 15%; right: 20%; transform: scale(1.2) translate(0, 0); opacity: 0.5; }
-          50% { opacity: 0.2; }
-          100% { bottom: 50%; right: 40%; transform: scale(0.8) translate(-60px, 40px); opacity: 0.7; }
-        }
-
-        @keyframes floatParticle3 {
-          0% { top: 70%; left: 10%; transform: translate(0, 0); opacity: 0.6; }
-          100% { top: 25%; left: 25%; transform: translate(30px, 50px); opacity: 0.2; }
-        }
-      `}</style>
-
-      {/* 1. SUAS ORBS DE GRADIENTE ORIGINAIS (MANTIDAS) */}
-      <div style={{
-        position: 'absolute', top: '-10%', left: '-10%', width: '50%', height: '50%',
-        background: 'radial-gradient(circle, rgba(0, 102, 255, 0.15) 0%, transparent 70%)',
-        filter: 'blur(60px)', pointerEvents: 'none', zIndex: 0
-      }} />
-      <div style={{
-        position: 'absolute', bottom: '-10%', right: '-10%', width: '50%', height: '50%',
-        background: 'radial-gradient(circle, rgba(124, 58, 237, 0.15) 0%, transparent 70%)',
-        filter: 'blur(60px)', pointerEvents: 'none', zIndex: 0
-      }} />
-
-      {/* 2. NOVA GRADE CIBERNÉTICA EM MOVIMENTO */}
-      <div className="tech-grid-bg" />
-
-      {/* 3. NOVAS PARTÍCULAS DE NEON QUE GANHAM VIDA NA TELA */}
-      <div className="particle-orb orb-1" />
-      <div className="particle-orb orb-2" />
-      <div className="particle-orb orb-3" />
-
-      {/* CONTEÚDO PRINCIPAL */}
-      <div style={{ width: '100%', maxWidth: 1100, margin: '0 auto', padding: '0 1.5rem', position: 'relative', zIndex: 1 }}>
-        <motion.div
-          initial={{ opacity: 0, y: 30 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: false }}
-          transition={{ duration: 0.7 }}
-          style={{
-            background: 'rgba(255, 255, 255, 0.02)',
-            border: '1px solid rgba(255, 255, 255, 0.05)',
-            backdropFilter: 'blur(20px)',
-            borderRadius: 24,
-            padding: 0,
-            overflow: 'hidden',
-            textAlign: 'center',
-            boxShadow: '0 20px 40px rgba(0,0,0,0.3)'
-          }}
-        >
-          <EditorBar dark file="bash — ~/contato.sh" right={<span style={{ color: '#34D399' }}>● online</span>} />
-          <div style={{ padding: '2.5rem 2rem 2rem' }}>
-          <p className="term-line"><span className="term-prompt">~$</span> echo "$MENSAGEM"</p>
-          <h2 style={{ fontFamily: 'Poppins, sans-serif', fontWeight: 800, fontSize: 'clamp(1.75rem, 4vw, 2.5rem)', color: 'white', marginBottom: '1rem' }}>
-            Vamos <span style={{ color: '#0066FF' }}>Colaborar?</span>
-          </h2>
-          <p style={{ fontFamily: 'Inter, sans-serif', fontSize: '1rem', color: 'rgba(255,255,255,0.6)', maxWidth: 600, margin: '0 auto 2.5rem', lineHeight: 1.6 }}>
-            Estou sempre aberto a novas oportunidades e parcerias incríveis. Sinta-se à vontade para me mandar uma mensagem!
-          </p>
-
-          <div style={{ 
-            display: 'grid', 
-            gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', 
-            gap: '1rem',
-            textAlign: 'left'
-          }}>
-            {contactLinks.map((link, i) => (
-              <motion.a
-                key={link.label}
-                href={link.href}
-                target="_blank"
-                rel="noopener noreferrer"
-                initial={{ opacity: 0, y: 20 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: false }}
-                transition={{ duration: 0.5, delay: 0.1 + i * 0.1 }}
-                whileHover={{ y: -4, scale: 1.02 }}
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  background: 'rgba(255, 255, 255, 0.03)',
-                  border: '1px solid rgba(255, 255, 255, 0.06)',
-                  borderRadius: 16,
-                  padding: '1.5rem',
-                  textDecoration: 'none',
-                  position: 'relative',
-                  overflow: 'hidden',
-                  transition: 'background 0.3s, border-color 0.3s, box-shadow 0.3s'
-                }}
-                onMouseEnter={e => {
-                  e.currentTarget.style.background = 'rgba(255, 255, 255, 0.06)'
-                  e.currentTarget.style.borderColor = link.color
-                  e.currentTarget.style.boxShadow = `0 8px 24px ${link.color}20`
-                }}
-                onMouseLeave={e => {
-                  e.currentTarget.style.background = 'rgba(255, 255, 255, 0.03)'
-                  e.currentTarget.style.borderColor = 'rgba(255, 255, 255, 0.06)'
-                  e.currentTarget.style.boxShadow = 'none'
-                }}
-              >
-                <div style={{ 
-                  display: 'flex', alignItems: 'center', gap: 12, marginBottom: '1rem'
-                }}>
-                  <div style={{ 
-                    width: 44, height: 44, borderRadius: 12, flexShrink: 0,
-                    background: `rgba(${getRgbColor(link.color)}, 0.15)`,
-                    color: link.color,
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  }}>
-                    {link.icon}
-                  </div>
-                  <div>
-                    <h3 style={{ fontFamily: 'var(--mono)', fontWeight: 600, fontSize: '1rem', color: 'white', marginBottom: '0.1rem' }}>
-                      {link.label.toLowerCase()}
-                    </h3>
-                    <p style={{ fontFamily: 'Inter, sans-serif', fontSize: '0.85rem', color: 'rgba(255,255,255,0.5)' }}>
-                      {link.desc}
-                    </p>
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: link.color, fontWeight: 600, fontSize: '0.8rem', marginTop: 'auto', fontFamily: 'var(--mono)' }}>
-                  ./conectar <ArrowRight size={14} />
-                </div>
-              </motion.a>
-            ))}
-          </div>
-          <p className="term-line" style={{ marginTop: '2rem', marginBottom: 0 }}>
-            <span className="term-prompt">~$</span> <span className="term-caret" />
-          </p>
-          </div>
-        </motion.div>
-      </div>
-    </Section>
-  )
+function useLayout() {
+  const ref = useRef<HTMLElement>(null)
+  const [size, setSize] = useState({ w: 1440, h: 723 })
+  useEffect(() => {
+    const el = ref.current!
+    const observer = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight }))
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+  const tall = size.w < 900
+  const scale = tall ? Math.min(1.5, Math.max(0.95, size.w / 385)) : Math.max(0.95, (size.h - 72) / 588)
+  // No computador a cena ocupa a metade direita; no celular, o aparelho vem para a frente e ele chega mais perto.
+  const x = tall ? size.w * 0.33 - 900 * scale : Math.max(size.w * 0.525, 560 + 170 * scale) - 900 * scale
+  const y = tall ? 0 : 72 - 345 * scale
+  return { ref, tall, scale, x, y, near: tall ? -118 : 0 }
 }
 
-export default ContactSection
+export default function ContactSection() {
+  const { ref, tall, scale, x, y, near } = useLayout()
+  const inView = useInView(ref, { amount: 0.4 })
+  const calm = useReducedMotion()
+  const [aim, setAim] = useState(0)
+  const [held, setHeld] = useState(false)
+  const [tap, setTap] = useState<{ row: number; id: number } | null>(null)
+  const [banner, setBanner] = useState<number | null>(null)
+  const [copied, setCopied] = useState(false)
+  const [clock, setClock] = useState('')
+  const glass = useMemo(() => fitQuad(SCREEN.w, SCREEN.h, GLASS.map(([gx, gy]) => [gx * scale, gy * scale])), [scale])
+
+  /* O braço gira no cotovelo para o dedo cair na linha certa. */
+  const turn = useSpring(0, SPRING), slideX = useSpring(0, SPRING), slideY = useSpring(0, SPRING), push = useSpring(0, { stiffness: 700, damping: 26 })
+  useEffect(() => {
+    const [tx, ty] = glass.at(SCREEN.w * 0.89, SCREEN.rowTop + aim * (SCREEN.row + SCREEN.gap) + SCREEN.row / 2).map(v => v / scale)
+    const angle = Math.atan2(ty - ELBOW[1], tx - ELBOW[0]) - Math.atan2(TIP[1] - ELBOW[1], TIP[0] - ELBOW[0])
+    const cos = Math.cos(angle), sin = Math.sin(angle), dx = TIP[0] - ELBOW[0], dy = TIP[1] - ELBOW[1]
+    const goal = [angle * 180 / Math.PI, tx - (ELBOW[0] + dx * cos - dy * sin), ty - (ELBOW[1] + dx * sin + dy * cos)]
+    ;[turn, slideX, slideY].forEach((value, i) => (calm ? value.jump(goal[i]) : value.set(goal[i])))
+  }, [aim, glass, scale, calm, turn, slideX, slideY])
+
+  // Enquanto ninguém mexe, o dedo passeia pelos contatos.
+  useEffect(() => {
+    if (!inView || held || calm) return
+    const timer = setInterval(() => setAim(i => (i + 1) % CONTACTS.length), 2600)
+    return () => clearInterval(timer)
+  }, [inView, held, calm])
+
+  useEffect(() => {
+    const tick = () => setClock(new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }))
+    tick()
+    const timer = setInterval(tick, 15000)
+    return () => clearInterval(timer)
+  }, [])
+
+  /* Toque: o dedo vai até a linha, encosta, e só então o contato abre. */
+  const released = useRef(false)
+  const open = (e: MouseEvent<HTMLAnchorElement>, row: number) => {
+    if (released.current) { released.current = false; return }
+    if (calm || e.ctrlKey || e.metaKey) return
+    e.preventDefault()
+    const link = e.currentTarget
+    setHeld(true)
+    setAim(row)
+    setTimeout(() => { push.set(1); setTap({ row, id: performance.now() }); setBanner(row) }, 260)
+    setTimeout(() => push.set(0), 400)
+    setTimeout(() => { released.current = true; link.click() }, 560)
+    setTimeout(() => setBanner(null), 2400)
+  }
+
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(EMAIL) } catch { return }
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
+  }
+
+  /* As camadas se afastam de leve com o mouse. */
+  const px = useSpring(0, { stiffness: 70, damping: 18 }), py = useSpring(0, { stiffness: 70, damping: 18 })
+  const onMove = (e: PointerEvent) => {
+    if (e.pointerType !== 'mouse' || calm) return
+    px.set(e.clientX / window.innerWidth - 0.5)
+    py.set(e.clientY / window.innerHeight - 0.5)
+  }
+  const nearX = useTransform(px, v => v * -16 + near * scale), nearY = useTransform(py, v => v * -7)
+  const farX = useTransform(px, v => v * 9), farY = useTransform(py, v => v * 5)
+  const arm = useTransform([turn, slideX, slideY, push], ([r, sx, sy, p]: number[]) =>
+    `translate(${(sx - p * 9) * scale}px, ${(sy + p * 2) * scale}px) rotate(${r - p * 0.5}deg)`)
+  const shadowAt = useTransform(push, [0, 1], [0.2, 0.42])
+  const word = useMotionTemplate`translate(${useTransform(px, v => v * 40)}px, ${useTransform(py, v => v * 18)}px)`
+
+  const place = ([bx, by, bw, bh]: number[]): CSSProperties => ({ left: bx * scale, top: by * scale, width: bw * scale, height: bh * scale })
+  const rowY = SCREEN.rowTop + aim * (SCREEN.row + SCREEN.gap) + SCREEN.row / 2
+
+  return (
+    <section id="contato" ref={ref} className={`ct${tall ? ' is-tall' : ''}`} onPointerMove={onMove} aria-label="Contato">
+      <motion.span className="ct-word" style={{ transform: word }} aria-hidden="true">Oi!</motion.span>
+
+      <div className="ct-text">
+        <h2>Vamos conversar?</h2>
+        <p>Estou sempre aberto a novas oportunidades e parcerias. Toque em um contato no celular ou me escreva direto.</p>
+        <button className="ct-copy" onClick={copy}>
+          {copied ? <Check size={18} aria-hidden="true" /> : <Copy size={18} aria-hidden="true" />}
+          <span aria-live="polite">{copied ? 'E-mail copiado' : EMAIL}</span>
+        </button>
+      </div>
+
+      <div className="ct-scene" style={tall ? { height: 905 * scale, marginTop: -330 * scale + 24 } : undefined}>
+        <div className="ct-stage" style={{ left: x, top: y }}>
+          <motion.div className="ct-layer" style={{ x: farX, y: farY }}>
+            <img src={LAYERS.phone.src} alt="" style={place(LAYERS.phone.box)} draggable={false} />
+            <div
+              className="ct-screen"
+              style={{ width: SCREEN.w, height: SCREEN.h, transform: glass.css }}
+              onPointerEnter={() => setHeld(true)}
+              onPointerLeave={() => setHeld(false)}
+            >
+              <div className="ct-status" aria-hidden="true"><b>{clock}</b><i /></div>
+              <div className="ct-me">
+                <img src={avatar} alt="" width={54} height={54} />
+                <p><b>Caio Tavares</b>Desenvolvedor</p>
+              </div>
+              <ul style={{ top: SCREEN.rowTop, gap: SCREEN.gap }}>
+                {CONTACTS.map(({ label, value, href, color, Icon }, i) => (
+                  <li key={label}>
+                    <a
+                      href={href}
+                      {...(href.startsWith('http') ? { target: '_blank', rel: 'noreferrer' } : {})}
+                      style={{ height: SCREEN.row, '--c': color } as CSSProperties}
+                      data-aim={(aim === i && held) || undefined}
+                      onPointerEnter={() => setAim(i)}
+                      onFocus={() => { setHeld(true); setAim(i) }}
+                      onBlur={() => setHeld(false)}
+                      onClick={e => open(e, i)}
+                    >
+                      <span className="ct-icon"><Icon size={19} aria-hidden="true" /></span>
+                      <span className="ct-label"><b>{label}</b>{value}</span>
+                      <ChevronRight size={17} aria-hidden="true" />
+                      {tap?.row === i && <span key={tap.id} className="ct-ripple" aria-hidden="true" />}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+              <p className="ct-place"><MapPin size={14} aria-hidden="true" /> Bahia, Brasil</p>
+              <motion.span className="ct-shadow" aria-hidden="true" animate={{ y: rowY + 9 }} transition={calm ? { duration: 0 } : { type: 'spring', ...SPRING }} style={{ opacity: shadowAt }} />
+              <AnimatePresence>
+                {banner !== null && (
+                  <motion.p className="ct-banner" role="status" initial={{ y: -100 }} animate={{ y: 0 }} exit={{ y: -100 }} transition={{ type: 'spring', stiffness: 420, damping: 32 }}>
+                    Abrindo {CONTACTS[banner].label}
+                  </motion.p>
+                )}
+              </AnimatePresence>
+            </div>
+            <img className="is-front" src={LAYERS.left.src} alt="" style={place(LAYERS.left.box)} draggable={false} />
+          </motion.div>
+
+          <motion.div className="ct-layer is-front" style={{ x: farX, y: farY }}>
+            <motion.img
+              src={LAYERS.right.src} alt="" draggable={false}
+              style={{ ...place(LAYERS.right.box), transform: arm, transformOrigin: `${(ELBOW[0] - LAYERS.right.box[0]) * scale}px ${(ELBOW[1] - LAYERS.right.box[1]) * scale}px` }}
+            />
+          </motion.div>
+
+          <motion.div className="ct-layer is-front" style={{ x: nearX, y: nearY }}>
+            <img className="ct-body" src={LAYERS.body.src} alt="Caio de costas, segurando um celular com os contatos dele na tela" style={place(LAYERS.body.box)} draggable={false} />
+          </motion.div>
+        </div>
+      </div>
+    </section>
+  )
+}

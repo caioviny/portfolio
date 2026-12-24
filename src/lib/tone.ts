@@ -7,7 +7,7 @@ const tones: Record<string, string> = {
   projetos: '#0F766E',
   certificacoes: '#0066FF',
   habilidades: '#0066FF',
-  contato: '#3730A3',
+  contato: '#C2570C',
 }
 const listeners = new Set<() => void>()
 
