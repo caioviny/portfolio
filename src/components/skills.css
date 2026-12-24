@@ -2,6 +2,7 @@
 .kb {
   --tone: #7C3AED;
   --ink: #14203B;
+  --kbw: min(1240px, 100vw - 3rem, (100svh - 120px) * 1.75);
   position: relative;
   height: 100vh; height: 100svh; min-height: 640px;
   display: grid; grid-template-rows: minmax(0, 0.92fr) minmax(0, 1.2fr);
@@ -37,7 +38,7 @@
 .kb-board {
   --gap: clamp(5px, 0.65vw, 11px);
   position: relative;
-  width: min(1240px, 100% - 3rem); max-width: calc((100svh - 120px) * 1.75);
+  width: var(--kbw);
   padding: calc(var(--gap) * 2);
   display: grid; gap: var(--gap);
   transform: rotateX(34deg); transform-origin: 50% 0; transform-style: preserve-3d;
@@ -60,14 +61,14 @@
   display: grid; place-items: center; padding: 0 0.3rem;
   border: 0; border-radius: 12px; cursor: pointer;
   background: #fff; color: var(--ink);
-  font: 600 clamp(0.68rem, 1.02vw, 0.98rem)/1.12 Inter, sans-serif; text-align: center;
+  font: 600 clamp(0.6rem, var(--kbw) * 0.0126, 0.98rem)/1.12 Inter, sans-serif; text-align: center;
   box-shadow: 0 var(--depth) 0 color-mix(in oklab, var(--key) 62%, #fff), 0 calc(var(--depth) + 5px) 9px rgb(8 12 30 / 0.45);
   transform: translateY(calc(var(--depth) * -1));
   transition: transform 0.13s cubic-bezier(0.3, 1.6, 0.5, 1), box-shadow 0.13s, background-color 0.25s, color 0.25s, opacity 0.3s;
   -webkit-tap-highlight-color: transparent; touch-action: manipulation;
 }
 .kb-key span { text-wrap: balance; }
-.kb-key[data-long] { font-size: clamp(0.6rem, 0.9vw, 0.88rem); letter-spacing: -0.01em; }
+.kb-key[data-long] { font-size: clamp(0.55rem, var(--kbw) * 0.0109, 0.86rem); letter-spacing: -0.01em; }
 .kb-key.is-group { height: clamp(36px, min(4vw, 6.2svh), 54px); color: #fff; background: var(--key); box-shadow: 0 var(--depth) 0 color-mix(in oklab, var(--key) 66%, #0B1224), 0 calc(var(--depth) + 5px) 9px rgb(8 12 30 / 0.45); --depth: 11px; }
 .kb-key.is-bar { height: clamp(40px, min(4.6vw, 7svh), 62px); }
 
