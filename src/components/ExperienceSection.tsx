@@ -52,7 +52,7 @@ const COFFEE = [undefined, coffee1, coffee2, coffee3]
 const BALLOON = [[balloon0, speech0], [balloon1, speech1], [balloon2, speech2], [balloon3, speech3]]
 /** Onde o recorte das folhas de vida e café entra no quadro inteiro de 620 px. */
 const LIVE_COLS = 7, LIVE_X = 100, FRAME_W = 620
-const LIVE_ROWS = { live: 4, coffee: 3 }
+const LIVE_ROWS = { live: 8, coffee: 4 }
 /** Lugar de cada projeto na imagem da escada, em % (esquerda, topo, largura, altura). */
 const STEPS: [string, string, number, number, number, number][] = [
   ['plugins-qgis', 'Plugins QGIS', 7.3, 76.7, 23, 17.7],
@@ -181,9 +181,10 @@ export default function ExperienceSection() {
         await Promise.all([
           load(MOVE[i]).then(img => { moves[i] = img }, () => {}),
           load(RUN[i]).then(img => { runs[i] = img }, () => {}),
-          load(LIVE[i]).then(img => { lives[i] = img }, () => {}),
         ])
       }
+      // a vida parada vem depois: correr primeiro
+      for (let i = 0; i <= LAST; i++) await load(LIVE[i]).then(img => { lives[i] = img }, () => {})
     }
 
     const measure = () => {
