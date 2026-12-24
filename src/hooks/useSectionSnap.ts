@@ -1,0 +1,131 @@
+import { useEffect } from 'react'
+
+const DURATION_MIN = 550
+const DURATION_MAX = 900
+// Depois de uma transição, ignora a inércia do trackpad para não pular duas seções de uma vez.
+const COOLDOWN = 450
+
+const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
+
+// Posição no documento sem contar transforms (as seções entram com y/scale animados).
+function documentTop(el: HTMLElement) {
+  let top = 0
+  for (let node: HTMLElement | null = el; node; node = node.offsetParent as HTMLElement | null) top += node.offsetTop
+  return top
+}
+
+/**
+ * Rolagem por seção com a roda do mouse: ao sair de uma seção, desliza até o início da próxima
+ * (ou até o fim da anterior, subindo). Dentro de seções mais altas que a tela a rolagem continua livre.
+ * Só no desktop (mouse); no celular e com "reduzir movimento" a rolagem fica nativa.
+ */
+function useSectionSnap() {
+  useEffect(() => {
+    const enabled = window.matchMedia('(pointer: fine)').matches
+      && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (!enabled) return
+
+    let animating = false
+    let lockedUntil = 0
+    let frame = 0
+
+    const snapPoints = () => {
+      const vh = window.innerHeight
+      const maxScroll = document.documentElement.scrollHeight - vh
+      const clamp = (v: number) => Math.max(0, Math.min(v, maxScroll))
+      return [...document.querySelectorAll<HTMLElement>('#root section, #root footer')]
+        .flatMap(el => {
+          const top = documentTop(el)
+          // Seção em etapas (carrossel de projetos): cada etapa é uma parada.
+          const steps = Number(el.dataset.snapSteps ?? 0)
+          if (steps > 1) {
+            const step = (el.offsetHeight - vh) / (steps - 1)
+            return Array.from({ length: steps }, (_, i) => ({ start: clamp(top + step * i), end: clamp(top + step * i) }))
+          }
+          const start = clamp(top)
+          return [{ start, end: Math.max(start, clamp(top + el.offsetHeight - vh)) }]
+        })
+        .filter((p, i, all) => i === 0 || p.start > all[i - 1].start + 1)
+    }
+
+    const animateTo = (target: number) => {
+      const from = window.scrollY
+      const distance = target - from
+      if (Math.abs(distance) < 2) return
+      const duration = Math.min(DURATION_MAX, Math.max(DURATION_MIN, Math.abs(distance) * 0.6))
+      const startTime = performance.now()
+      animating = true
+
+      const step = (now: number) => {
+        const t = Math.min(1, (now - startTime) / duration)
+        window.scrollTo({ top: from + distance * easeInOutCubic(t), behavior: 'instant' })
+        if (t < 1) {
+          frame = requestAnimationFrame(step)
+        } else {
+          animating = false
+          lockedUntil = performance.now() + COOLDOWN
+        }
+      }
+      frame = requestAnimationFrame(step)
+    }
+
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || Math.abs(e.deltaY) < Math.abs(e.deltaX)) return
+      if (animating || performance.now() < lockedUntil) {
+        e.preventDefault()
+        return
+      }
+
+      if (document.body.style.overflow === 'hidden') return // imagem ampliada aberta
+
+      const delta = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * window.innerHeight : e.deltaY
+      // Área com rolagem própria: só troca de seção quando ela chega ao fim.
+      const inner = (e.target as HTMLElement).closest<HTMLElement>('[data-scroll-inner]')
+      if (inner) {
+        const room = inner.scrollHeight - inner.clientHeight
+        if (room > 1 && (delta > 0 ? inner.scrollTop < room - 1 : inner.scrollTop > 1)
+          && getComputedStyle(inner).overflowY !== 'visible') return
+      }
+
+      const y = window.scrollY
+      const points = snapPoints()
+      let current = 0
+      points.forEach((p, i) => { if (p.start <= y + 2) current = i })
+      const section = points[current]
+      if (!section) return
+
+      if (delta > 0) {
+        // Ainda há conteúdo desta seção abaixo: rola livre.
+        if (y + delta <= section.end) return
+        const next = points[current + 1]
+        if (!next) return
+        e.preventDefault()
+        animateTo(next.start)
+      } else {
+        if (y + delta >= section.start) return
+        e.preventDefault()
+        const previous = points[current - 1]
+        animateTo(previous ? previous.end : 0)
+      }
+    }
+
+    // Se o usuário arrastar a barra de rolagem ou usar o teclado, a animação para.
+    const cancel = () => {
+      if (!animating) return
+      cancelAnimationFrame(frame)
+      animating = false
+    }
+
+    window.addEventListener('wheel', onWheel, { passive: false })
+    window.addEventListener('keydown', cancel)
+    window.addEventListener('mousedown', cancel)
+    return () => {
+      window.removeEventListener('wheel', onWheel)
+      window.removeEventListener('keydown', cancel)
+      window.removeEventListener('mousedown', cancel)
+      cancelAnimationFrame(frame)
+    }
+  }, [])
+}
+
+export default useSectionSnap
