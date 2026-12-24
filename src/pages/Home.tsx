@@ -1,6 +1,5 @@
 import Navbar from '../components/Navbar'
 import HeroSection from '../components/HeroSection'
-import AboutSection from '../components/AboutSection'
 import ExperienceSection from '../components/ExperienceSection'
 import ProjectsSection from '../components/ProjectsSection'
 import CertificationsSection from '../components/CertificationsSection'
@@ -16,7 +15,6 @@ export default function Home() {
     <div style={{ minHeight: '100vh' }}>
       <Navbar />
       <HeroSection />
-      <AboutSection />
       <ExperienceSection />
       <ProjectsSection />
       <CertificationsSection />

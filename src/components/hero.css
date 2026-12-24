@@ -1,0 +1,33 @@
+.hero { position: relative; height: 100vh; height: 100svh; min-height: 560px; overflow: hidden; background: var(--gradient-hero); color: #14203B; }
+.hero-field { position: absolute; inset: 0; opacity: 0.5; pointer-events: none; }
+/* Clareia só o código do fundo atrás dos textos, por baixo do nome e da mesa. */
+.hero-veil { position: absolute; z-index: 0; border-radius: 40px; background: #F1F7FF; opacity: 0.9; filter: blur(16px); pointer-events: none; }
+.hero.is-tall .hero-veil { display: none; }
+.hero-name { position: absolute; left: 0; right: 0; margin: 0; z-index: 1; text-align: center; white-space: nowrap; font: 800 var(--name)/0.95 Poppins, sans-serif; letter-spacing: -0.035em; }
+.hero-name small { display: block; margin-bottom: 0.35em; font: 600 max(1.05rem, calc(var(--name) * 0.13))/1.2 Poppins, sans-serif; letter-spacing: 0; }
+.hero-name i { display: inline-block; font-style: normal; color: var(--c); animation: hero-letter 0.9s cubic-bezier(0.2, 1.2, 0.35, 1) backwards; animation-delay: var(--d); transition: transform 0.35s cubic-bezier(0.2, 1.8, 0.4, 1); }
+.hero-name i:hover { transform: translateY(-5%) rotate(var(--r)); }
+.hero-desk { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; pointer-events: none; opacity: 0; transform: translateY(6%); transition: opacity 0.6s, transform 0.9s cubic-bezier(0.2, 0.9, 0.3, 1); }
+.hero-desk.is-ready { opacity: 1; transform: none; }
+.hero-text { position: absolute; z-index: 4; animation: hero-in 0.7s 0.45s cubic-bezier(0.2, 0.9, 0.3, 1) backwards; }
+.hero-text h2 { margin: 0; font: 600 clamp(1.25rem, 1.75vw, 1.6rem)/1.2 Poppins, sans-serif; letter-spacing: -0.01em; text-wrap: balance; }
+.hero-text p { margin: 0.55em 0 0; font-size: clamp(0.98rem, 1.12vw, 1.08rem); line-height: 1.6; color: #3B4763; text-wrap: pretty; }
+.hero-cta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 1.1rem; }
+.hero-cta .btn-primary, .hero-cta .btn-outline { min-height: 48px; white-space: nowrap; }
+.hero-cta .btn-outline { background: #fff; }
+.hero-cta .btn-outline:hover { background: var(--blue); }
+
+.hero.is-tall .hero-name { white-space: normal; }
+.hero.is-tall .hero-name .word { display: block; }
+.hero.is-tall .hero-text { left: 22px; right: 22px; }
+.hero.is-tall .hero-about { display: none; }
+.hero.is-tall { min-height: 700px; }
+.hero.is-tall .hero-cta { gap: 10px; }
+.hero.is-tall .hero-cta .btn-primary, .hero.is-tall .hero-cta .btn-outline { padding: 0.7rem 1.05rem; font-size: 0.9rem; }
+
+@keyframes hero-letter { from { transform: translateY(70%) rotate(var(--r)); opacity: 0; } }
+@keyframes hero-in { from { transform: translateY(9%); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .hero-name i, .hero-text { animation: none; }
+  .hero-name i, .hero-desk { transition: none; }
+}

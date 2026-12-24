@@ -1,234 +1,169 @@
-import { useState, useEffect, useRef } from 'react'
-import {
-  motion, AnimatePresence, useMotionValue, useSpring, useTransform, useMotionTemplate, useReducedMotion,
-} from 'framer-motion'
-import { ChevronDown, Download, ArrowRight } from 'lucide-react'
-import useMouseOrbs from '../hooks/useMouseOrbs'
+import { useEffect, useRef, type CSSProperties } from 'react'
+import { ArrowRight, Download } from 'lucide-react'
 import InteractiveField from './InteractiveField'
+import { ART, createDesk } from '../lib/desk'
+import plate from '../assets/capa/mesa.webp'
+import hands from '../assets/capa/maos.webp'
+import eyes from '../assets/capa/pisca.webp'
+import './hero.css'
 
-const dynamicSkills = [
-  'Desenvolvedor Full Stack',
-  'Power Platform',
-  'Geoprocessamento',
-  'Banco de Dados SQL',
-]
+const NAME = ['Caio', 'Tavares']
+const LETTERS = NAME.join('').length
+const DESK_COLOR = '#F1F2F6'
 
-const NAME = 'Caio Tavares'
-
-// Mesmo degradê do .gradient-text (azul → roxo), calculado letra a letra
-// para que cada letra possa se mover sozinha no hover.
-function letterColor(index: number, total: number) {
-  const from = [0x00, 0x66, 0xff]
-  const to = [0x7c, 0x3a, 0xed]
-  const t = total > 1 ? index / (total - 1) : 0
-  const [r, g, b] = from.map((c, i) => Math.round(c + (to[i] - c) * t))
-  return `rgb(${r}, ${g}, ${b})`
+// Degradê azul → roxo calculado letra a letra, para cada uma poder se mover sozinha.
+function letterStyle(i: number) {
+  const t = i / (LETTERS - 1)
+  const [r, g, b] = [[0x00, 0x7c], [0x66, 0x3a], [0xff, 0xed]].map(([a, z]) => Math.round(a + (z - a) * t))
+  return { '--c': `rgb(${r}, ${g}, ${b})`, '--d': `${0.05 * i}s`, '--r': i % 2 ? '-7deg' : '7deg' } as CSSProperties
 }
 
-const tiltSpring = { stiffness: 150, damping: 18, mass: 0.5 }
-const letterSpring = { type: 'spring' as const, stiffness: 500, damping: 14 }
-
-function HeroSection() {
-  const [skillIdx, setSkillIdx] = useState(0)
-  const [visible, setVisible] = useState(true)
-  const containerRef = useRef<HTMLElement | null>(null)
-  const mouse = useMouseOrbs(containerRef)
-  const reduceMotion = useReducedMotion()
-
-  // Posição do mouse no hero, de -0.5 a 0.5 nos dois eixos. Motion values não re-renderizam o React.
-  const pointerX = useMotionValue(0)
-  const pointerY = useMotionValue(0)
-  const x = useSpring(pointerX, tiltSpring)
-  const y = useSpring(pointerY, tiltSpring)
-
-  const rotateX = useTransform(y, [-0.5, 0.5], [10, -10])
-  const rotateY = useTransform(x, [-0.5, 0.5], [-14, 14])
-  const shadowX = useTransform(x, [-0.5, 0.5], [18, -18])
-  const shadowY = useTransform(y, [-0.5, 0.5], [18, -18])
-  const titleShadow = useMotionTemplate`${shadowX}px ${shadowY}px 30px rgba(0, 102, 255, 0.18)`
-  const spotX = useTransform(x, [-0.5, 0.5], [0, 100])
-  const spotY = useTransform(y, [-0.5, 0.5], [0, 100])
-  const spotlight = useMotionTemplate`radial-gradient(560px circle at ${spotX}% ${spotY}%, rgba(0, 102, 255, 0.12), transparent 65%)`
+/** Capa: quem é o Caio e o que ele faz em uma tela só, com ele trabalhando na frente do próprio nome. */
+export default function HeroSection() {
+  const sectionRef = useRef<HTMLElement>(null)
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const nameRef = useRef<HTMLHeadingElement>(null)
+  const introRef = useRef<HTMLDivElement>(null)
+  const aboutRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    const interval = setInterval(() => {
-      setVisible(false)
-      setTimeout(() => {
-        setSkillIdx(i => (i + 1) % dynamicSkills.length)
-        setVisible(true)
-      }, 400)
-    }, 3000)
-    return () => clearInterval(interval)
+    const section = sectionRef.current!, canvas = canvasRef.current!, name = nameRef.current!
+    const intro = introRef.current!, about = aboutRef.current!
+    const veils = section.querySelectorAll<HTMLElement>('.hero-veil')
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const view = { x: 0, y: 0, width: 1, height: 1 }
+    const pointer = { x: 0, y: 0, sx: 0, sy: 0 }
+    let render: Awaited<ReturnType<typeof createDesk>> | null = null
+    let frame = 0
+    let visible = true
+    let gone = false
+
+    const layout = () => {
+      const w = section.clientWidth, h = section.clientHeight
+      const tall = w < 900 || h > w * 1.05
+      section.classList.toggle('is-tall', tall)
+      const size = tall ? Math.min(w * 0.222, 170) : Math.min(w * 0.138, h * 0.25)
+      const greeting = Math.max(17, size * 0.13) * 1.55
+      const reach = ART.desk - ART.hair
+      // A mesa vai de ponta a ponta, e o cabelo só cobre a parte de baixo do nome.
+      const free = tall ? 80 + greeting + size * 1.5 : 78 + greeting + size * 0.59
+      const scale = tall
+        ? Math.max((h - free - intro.offsetHeight - 24) / (reach + 185), 0.3)
+        : Math.min(Math.max(w / ART.width, h / ART.height), (h - free) / (ART.height - ART.hair))
+      const desk = tall ? free + reach * scale : h - (ART.height - ART.desk) * scale
+      const top = desk - ART.desk * scale
+      const hair = top + ART.hair * scale
+      const dpr = Math.min(2, window.devicePixelRatio || 1)
+
+      canvas.width = Math.round(w * dpr)
+      canvas.height = Math.round(h * dpr)
+      view.width = w / (ART.width * scale)
+      view.height = h / (ART.height * scale)
+      view.x = 0.5 - view.width / 2
+      view.y = -top / (ART.height * scale)
+
+      section.style.setProperty('--name', `${size}px`)
+      // No celular o texto fica sobre a mesa, que continua até o fim da tela.
+      const edge = desk + 120 * scale
+      section.style.background = tall ? `linear-gradient(transparent ${edge}px, ${DESK_COLOR} ${edge}px), var(--gradient-hero)` : ''
+      name.style.top = `${tall ? 80 : hair - greeting - size * 0.59}px`
+      if (tall) {
+        intro.style.cssText = `top:${desk + 185 * scale}px`
+      } else {
+        const side = `max(28px, calc(50% - ${Math.min(600, w * 0.44)}px))`
+        intro.style.cssText = `left:${side};width:${Math.min(w > 1260 ? 390 : 340, w * (w > 1260 ? 0.29 : 0.24))}px;top:${hair + size * 0.45}px`
+        about.style.cssText = `right:${side};width:${Math.min(300, w * 0.215)}px;top:${hair + size * 0.45}px`
+      }
+      for (const [text, veil] of [[intro, veils[0]], [about, veils[1]]] as const) {
+        veil.style.cssText = `left:${text.offsetLeft - 30}px;top:${text.offsetTop - 22}px;width:${text.offsetWidth + 60}px;height:${text.offsetHeight + 44}px`
+      }
+      if (calm) draw(0)
+    }
+
+    const draw = (now: number) => {
+      pointer.sx += (pointer.x - pointer.sx) * 0.06
+      pointer.sy += (pointer.y - pointer.sy) * 0.06
+      name.style.transform = `translate(${-pointer.sx * 34}px, ${-pointer.sy * 16}px)`
+      render?.({ ...view, x: view.x - pointer.sx * 0.008, y: view.y - pointer.sy * 0.004 }, now / 1000, section.classList.contains('is-tall'))
+    }
+    const loop = (now: number) => {
+      draw(now)
+      frame = requestAnimationFrame(loop)
+    }
+    const play = () => {
+      cancelAnimationFrame(frame)
+      if (!calm && visible && !document.hidden) frame = requestAnimationFrame(loop)
+    }
+
+    const onMove = (e: PointerEvent) => {
+      if (e.pointerType !== 'mouse' || calm) return
+      pointer.x = e.clientX / window.innerWidth - 0.5
+      pointer.y = e.clientY / window.innerHeight - 0.5
+    }
+
+    const resize = new ResizeObserver(layout)
+    resize.observe(section)
+    resize.observe(intro)
+    const seen = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; play() })
+    seen.observe(section)
+    window.addEventListener('pointermove', onMove)
+    document.addEventListener('visibilitychange', play)
+
+    createDesk(canvas, { plate, hands, eyes }).then(fn => {
+      if (gone) return
+      render = fn
+      draw(0)
+      canvas.classList.add('is-ready')
+      play()
+    }).catch(() => {})
+
+    return () => {
+      gone = true
+      cancelAnimationFrame(frame)
+      resize.disconnect()
+      seen.disconnect()
+      window.removeEventListener('pointermove', onMove)
+      document.removeEventListener('visibilitychange', play)
+    }
   }, [])
 
-  const handleProjectsClick = () => {
-    document.getElementById('projetos')?.scrollIntoView({ behavior: 'smooth' })
-  }
-
-  const handlePointerMove = (e: React.PointerEvent<HTMLElement>) => {
-    if (e.pointerType !== 'mouse' || reduceMotion) return
-    const rect = e.currentTarget.getBoundingClientRect()
-    pointerX.set((e.clientX - rect.left) / rect.width - 0.5)
-    pointerY.set((e.clientY - rect.top) / rect.height - 0.5)
-  }
-
-  const handlePointerLeave = () => {
-    pointerX.set(0)
-    pointerY.set(0)
-  }
-
-  const words = NAME.split(' ')
-  const totalLetters = words.join('').length
-
   return (
-    <section
-      ref={containerRef as React.RefObject<HTMLElement>}
-      onPointerMove={handlePointerMove}
-      onPointerLeave={handlePointerLeave}
-      style={{
-        minHeight: '100vh',
-        background: 'linear-gradient(135deg, #EEF2FF 0%, #F0FDF4 50%, #EFF6FF 100%)',
-        display: 'flex',
-        alignItems: 'center',
-        position: 'relative',
-        overflow: 'hidden',
-        paddingTop: 68,
-      }}
-    >
-      {/* Fundo interativo com cara de terminal: grade que vira código perto do mouse e no clique */}
-      <InteractiveField />
+    <section ref={sectionRef} id="inicio" className="hero">
+      <div className="hero-field"><InteractiveField /></div>
+      <div className="hero-veil" />
+      <div className="hero-veil" />
 
-      {/* Orbs */}
-      <div className="orb orb-blue" style={{ left: mouse.x * 0.06 - 80, top: mouse.y * 0.06 + 50, transition: 'left 0.2s ease, top 0.2s ease' }} />
-      <div className="orb orb-green" style={{ right: -mouse.x * 0.04 + 100, top: mouse.y * 0.05 + 200, transition: 'right 0.25s ease, top 0.25s ease' }} />
-      <div className="orb orb-purple" style={{ left: mouse.x * 0.03 + 300, bottom: -mouse.y * 0.04 + 100, transition: 'left 0.3s ease, bottom 0.3s ease' }} />
+      <h1 ref={nameRef} className="hero-name" aria-label="Olá, eu sou Caio Tavares">
+        <small aria-hidden="true">Olá, eu sou</small>
+        {NAME.map((word, w) => (
+          <span key={word} aria-hidden="true">
+            {w > 0 && ' '}
+            <span className="word">
+              {[...word].map((char, c) => <i key={c} style={letterStyle((w ? NAME[0].length : 0) + c)}>{char}</i>)}
+            </span>
+          </span>
+        ))}
+      </h1>
 
-      {/* Luz que acompanha o mouse */}
-      <motion.div style={{ position: 'absolute', inset: 0, background: spotlight, pointerEvents: 'none' }} />
+      <canvas ref={canvasRef} className="hero-desk" role="img" aria-label="Caio digitando na mesa de trabalho, com notebook, caneca, um mapa e a tela do SeePlace" />
 
-      <div style={{ maxWidth: 1200, margin: '0 auto', padding: '4rem 1.5rem', position: 'relative', zIndex: 1, width: '100%' }}>
-        <motion.div
-          initial={{ opacity: 0, y: 40 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.8, ease: 'easeOut' }}
-          style={{ maxWidth: 750 }}
-        >
-          {/* Bloco 3D: inclina seguindo o mouse; cada camada fica a uma profundidade diferente */}
-          <motion.div
-            style={{
-              rotateX,
-              rotateY,
-              transformPerspective: 1100,
-              transformStyle: 'preserve-3d',
-            }}
-          >
-            {/* Dynamic skill badge */}
-            <div style={{ marginBottom: '1.25rem', display: 'flex', alignItems: 'center', gap: 10, transform: 'translateZ(30px)' }}>
-              <div style={{ width: 32, height: 2, background: '#0066FF', borderRadius: 1 }} />
-              <AnimatePresence mode="wait">
-                {visible && (
-                  <motion.span
-                    key={skillIdx}
-                    initial={{ opacity: 0, y: -8 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: 8 }}
-                    transition={{ duration: 0.35 }}
-                    style={{
-                      fontFamily: 'Inter, sans-serif',
-                      fontWeight: 600,
-                      fontSize: 15,
-                      color: '#0066FF',
-                      letterSpacing: '0.02em',
-                    }}
-                  >
-                    {dynamicSkills[skillIdx]}
-                  </motion.span>
-                )}
-              </AnimatePresence>
-            </div>
+      <div ref={introRef} className="hero-text">
+        <h2>Desenvolvedor Full Stack na Geotecnologia da EMBASA</h2>
+        <p>Crio sistemas, automações e mapas que chegam às equipes de campo.</p>
+        <div className="hero-cta">
+          <button className="btn-primary" onClick={() => document.getElementById('projetos')?.scrollIntoView({ behavior: 'smooth' })}>
+            Ver projetos <ArrowRight size={18} />
+          </button>
+          <a className="btn-outline" href={`${import.meta.env.BASE_URL}curriculo-caio-tavares.pdf`} download>
+            Baixar currículo <Download size={18} />
+          </a>
+        </div>
+      </div>
 
-            {/* Main title */}
-            <motion.h1
-              aria-label={`Olá, eu sou ${NAME}`}
-              style={{
-                fontFamily: 'Poppins, sans-serif',
-                fontWeight: 800,
-                fontSize: 'clamp(2.2rem, 6vw, 3.8rem)',
-                lineHeight: 1.15,
-                color: '#1A1A1A',
-                marginBottom: '1.25rem',
-                transform: 'translateZ(80px)',
-                textShadow: titleShadow,
-              }}
-            >
-              <span aria-hidden="true">
-                Olá, eu sou{' '}
-                {words.map((word, w) => {
-                  const offset = words.slice(0, w).join('').length
-                  return (
-                    <span key={word}>
-                      <span style={{ display: 'inline-block', whiteSpace: 'nowrap' }}>
-                        {word.split('').map((char, c) => {
-                          const i = offset + c
-                          return (
-                            <motion.span
-                              key={i}
-                              style={{ display: 'inline-block', color: letterColor(i, totalLetters), cursor: 'default' }}
-                              whileHover={{ y: -12, scale: 1.18, rotate: i % 2 === 0 ? -6 : 6 }}
-                              transition={letterSpring}
-                            >
-                              {char}
-                            </motion.span>
-                          )
-                        })}
-                      </span>
-                      {w < words.length - 1 && ' '}
-                    </span>
-                  )
-                })}
-              </span>
-            </motion.h1>
-
-            {/* Description */}
-            <p style={{
-              fontFamily: 'Inter, sans-serif',
-              fontSize: 'clamp(1rem, 2vw, 1.175rem)',
-              color: '#4B5563',
-              lineHeight: 1.75,
-              marginBottom: '2.5rem',
-              maxWidth: 580,
-              transform: 'translateZ(40px)',
-            }}>
-              Desenvolvedor focado em criar aplicações modernas, intuitivas e eficientes,
-              sempre buscando unir performance, experiência do usuário e soluções práticas.
-            </p>
-
-            {/* CTAs */}
-            <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', transform: 'translateZ(60px)' }}>
-              <button className="btn-primary" onClick={handleProjectsClick}>
-                Ver Projetos <ArrowRight size={18} />
-              </button>
-              <a className="btn-outline" href={`${import.meta.env.BASE_URL}curriculo-caio-tavares.pdf`} download>
-                Baixar Currículo <Download size={18} />
-              </a>
-            </div>
-          </motion.div>
-        </motion.div>
-
-        {/* Scroll indicator */}
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: 1.5, duration: 0.8 }}
-          style={{ position: 'absolute', bottom: 40, left: '50%', transform: 'translateX(-50%)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}
-        >
-          <motion.div animate={{ y: [0, 8, 0] }} transition={{ repeat: Infinity, duration: 1.5 }}>
-            <ChevronDown size={20} color="#9CA3AF" />
-          </motion.div>
-        </motion.div>
+      <div ref={aboutRef} className="hero-text hero-about">
+        <h2>Gosto de transformar problema em solução prática</h2>
+        <p>Se a rotina de alguém ficou mais simples, o trabalho valeu.</p>
       </div>
     </section>
   )
 }
-
-export default HeroSection

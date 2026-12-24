@@ -4,7 +4,6 @@ import { Menu, X, GitBranch, SquareTerminal } from 'lucide-react'
 import logoTavares from '../assets/logo_tavares.png'
 
 const navLinks = [
-  { label: 'Sobre', id: 'sobre' },
   { label: 'Experiência', id: 'experiencia' },
   { label: 'Projetos', id: 'projetos' },
   { label: 'Certificações', id: 'certificacoes' },
