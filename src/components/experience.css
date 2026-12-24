@@ -2,7 +2,7 @@
 .xp-track { position: relative; }
 .xp-stage {
   --sky: #F9DCC2; --earth: #EBB48A; --ink: #8E3B1C; --unit: 280px; --segment: 1600px;
-  --floor: 17%;
+  --floor: 20%;
   position: sticky; top: 0; height: 100vh; height: 100svh; overflow: hidden;
   background: var(--sky); color: #1C1917;
   touch-action: pan-y; cursor: grab; user-select: none; -webkit-user-select: none;
@@ -13,24 +13,19 @@
 .xp-stage { --runner: 56%; }
 .xp-years, .xp-world { position: absolute; left: var(--runner); bottom: var(--floor); width: 0; height: 0; will-change: transform; }
 .xp-years span {
-  position: absolute; bottom: calc(var(--unit) * -0.02);
+  position: absolute; bottom: calc(var(--unit) * 0.2);
   left: calc(var(--segment) * 0.62 * var(--i));
   transform: translateX(-36%);
   font: 800 calc(var(--unit) * 1.55)/0.74 Poppins, sans-serif; letter-spacing: -0.05em;
   color: color-mix(in srgb, var(--earth) 62%, var(--sky));
 }
 .xp-world img { position: absolute; max-width: none; pointer-events: none; }
-.xp-world img { left: calc(var(--segment) * var(--i)); height: calc(var(--unit) * 1.6); bottom: calc(var(--unit) * -0.04); transform: translateX(-4%); }
+.xp-world img { left: calc(var(--segment) * var(--i)); height: calc(var(--unit) * 1.6); bottom: calc(var(--unit) * 0.02); transform: translateX(-4%); }
 .xp-world img[data-id='tubomills'] { height: calc(var(--unit) * 1.95); }
 .xp-world img[data-id='metro'] { height: calc(var(--unit) * 1.75); }
 
-/* Chão em perspectiva, com as mesmas curvas de nível dos projetos */
-.xp-ground { position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--floor) + 5%); overflow: hidden; background: linear-gradient(var(--sky), color-mix(in srgb, var(--earth) 55%, var(--sky)) 34%, var(--earth)); }
-.xp-ground > div {
-  position: absolute; inset: 0 0 -10%; background: color-mix(in srgb, var(--ink) 45%, var(--earth)); opacity: 0.4;
-  -webkit-mask: url('../assets/fundo/curvas-de-nivel.svg') repeat-x var(--shift, 0) 0 / 1600px 100%;
-  mask: url('../assets/fundo/curvas-de-nivel.svg') repeat-x var(--shift, 0) 0 / 1600px 100%;
-}
+/* Piso 3D, desenhado em lib/ground.ts */
+.xp-ground { position: absolute; left: 0; width: 100%; pointer-events: none; }
 
 .xp-runner { position: absolute; left: var(--runner); bottom: calc(var(--floor) - var(--unit) * 0.13); transform: translateX(-50%); pointer-events: none; }
 
@@ -50,10 +45,10 @@
 
 /* Linha do tempo */
 .xp-line { position: absolute; z-index: 3; left: max(32px, calc(50% - 600px)); right: max(32px, calc(50% - 600px)); bottom: 22px; display: flex; justify-content: space-between; }
-.xp-line-track { position: absolute; left: 18px; right: 18px; top: 9px; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--ink) 22%, transparent); }
+.xp-line-track { position: absolute; left: 18px; right: 18px; top: 9px; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--ink) 38%, transparent); }
 .xp-line-track span { display: block; height: 100%; border-radius: 2px; background: var(--ink); transform-origin: 0 50%; transform: scaleX(0); }
-.xp-line button { position: relative; display: grid; justify-items: center; gap: 6px; min-width: 44px; border: 0; background: none; cursor: pointer; font: 600 0.88rem Inter, sans-serif; color: #44403C; }
-.xp-line i { width: 22px; height: 22px; border-radius: 50%; background: var(--earth); border: 4px solid color-mix(in srgb, var(--ink) 45%, var(--earth)); transition: background 0.3s, border-color 0.3s, transform 0.3s; }
+.xp-line button { position: relative; display: grid; justify-items: center; gap: 6px; min-width: 44px; border: 0; background: none; cursor: pointer; font: 700 0.9rem Inter, sans-serif; color: #292524; }
+.xp-line i { width: 22px; height: 22px; border-radius: 50%; background: color-mix(in srgb, #fff 55%, var(--earth)); border: 4px solid color-mix(in srgb, var(--ink) 60%, var(--earth)); transition: background 0.3s, border-color 0.3s, transform 0.3s; }
 .xp-line button[aria-current] { color: #1C1917; }
 .xp-line button[aria-current] i { background: #fff; border-color: var(--ink); transform: scale(1.2); }
 
@@ -61,8 +56,7 @@
 .xp-hint[data-hidden] { opacity: 0; }
 
 @media (max-width: 899px) and (orientation: portrait) {
-  .xp-stage { --runner: 50%; --floor: 15%; }
-  .xp-text { left: 20px; right: 20px; width: auto; top: 78px; }
+    .xp-text { left: 20px; right: 20px; width: auto; top: 78px; }
   .xp-heading { margin-bottom: 0.7rem; }
   .xp-role { font-size: 1.9rem; }
   .xp-company { margin-top: 0.45rem; font-size: 1rem; }

@@ -2,12 +2,17 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { ChevronRight } from 'lucide-react'
 import { milestones } from '../data/experiences'
+import { Ground, type Rgb } from '../lib/ground'
 import './experience.css'
 
 import run0 from '../assets/corrida/fase-0.webp'
 import run1 from '../assets/corrida/fase-1.webp'
 import run2 from '../assets/corrida/fase-2.webp'
 import run3 from '../assets/corrida/fase-3.webp'
+import move0 from '../assets/corrida/passagem-0.webp'
+import move1 from '../assets/corrida/passagem-1.webp'
+import move2 from '../assets/corrida/passagem-2.webp'
+import move3 from '../assets/corrida/passagem-3.webp'
 import still0 from '../assets/corrida/parado-0.webp'
 import still1 from '../assets/corrida/parado-1.webp'
 import still2 from '../assets/corrida/parado-2.webp'
@@ -17,20 +22,31 @@ import scenery1 from '../assets/corrida/cenario-mj.webp'
 import scenery2 from '../assets/corrida/cenario-tubomills.webp'
 import scenery3 from '../assets/corrida/cenario-metro.webp'
 
-/** Folhas com os quadros da corrida (render em Blender) e a pose parada de cada fase. */
+/**
+ * Quadros renderizados em Blender. A corrida é toda guiada pela distância percorrida:
+ * parado → arrancada (1 m) → ciclos de corrida → freada (1 m) → parado. Nada é misturado por transparência.
+ */
 const RUN = [run0, run1, run2, run3]
+const MOVE = [move0, move1, move2, move3]
 const STILL = [still0, still1, still2, still3]
 const SCENERY = [scenery0, scenery1, scenery2, scenery3]
-const COLS = 6
-const FRAMES = 18
+const RUN_COLS = 6, RUN_ROWS = 3, RUN_FRAMES = 18
+/** Folha de transição: 9 quadros de arrancada e 10 de freada (o último é a pose parada). */
+const MOVE_COLS = 5, MOVE_ROWS = 4, START_FRAMES = 9, STOP_FRAMES = 10
 /** Altura do adulto e linha do chão dentro de cada quadro, em fração da altura do quadro. */
 const PERSON = 0.885
 const GROUND = 0.968
-/** Metros percorridos em um ciclo da corrida, para o pé não escorregar no chão. */
-const STRIDE = 2.36
 const HEIGHT = 1.78
+/** Metros de um ciclo da corrida; entre duas fases cabem exatamente dois ciclos, a arrancada e a freada. */
+const STRIDE = 2.36
+const RAMP = 1
+const LEG = 2 * RAMP + 2 * STRIDE
+/** Momento do ciclo em que cada pé toca o chão, e quanto ele cai à frente do corpo. */
+const LANDINGS = [{ at: 0.42, z: -0.05 }, { at: 0.92, z: 0.05 }]
+const REACH = 0.2
 /** O modelo do jovem é um adulto; aqui ele aparece um pouco menor. */
 const GROWTH = [1, 0.93, 0.98, 1]
+const TALL = [1.36, 1.66, 1.74, 1.78]
 const LAST = milestones.length - 1
 const SKY = ['#F9DCC2', '#FBE8C3', '#DCE4FB', '#E0F0EC']
 const EARTH = ['#EBB48A', '#EBC67F', '#AEBDF0', '#9FCFC3']
@@ -38,11 +54,18 @@ const INK = ['#8E3B1C', '#7C5208', '#3B36A8', '#0B5F57']
 
 const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v))
 const smooth = (a: number, b: number, v: number) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t) }
-const rgb = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16))
-const mix = (list: string[], p: number) => {
+const rgb = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)) as Rgb
+const mix = (list: string[], p: number): Rgb => {
   const i = Math.min(list.length - 2, Math.floor(p))
   const a = rgb(list[i]), b = rgb(list[i + 1]), t = smooth(0.25, 0.75, p - i)
-  return `rgb(${a.map((v, k) => Math.round(v + (b[k] - v) * t)).join(' ')})`
+  return a.map((v, k) => Math.round(v + (b[k] - v) * t)) as Rgb
+}
+/** Acelera, corre em ritmo constante e freia. */
+const pace = (t: number, ramp = 0.23) => {
+  const v = 1 / (1 - ramp)
+  if (t < ramp) return (v * t * t) / (2 * ramp)
+  if (t > 1 - ramp) return 1 - (v * (1 - t) ** 2) / (2 * ramp)
+  return v * (t - ramp / 2)
 }
 
 const load = (src: string) => new Promise<HTMLImageElement>((ok, fail) => {
@@ -58,49 +81,81 @@ export default function ExperienceSection() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const worldRef = useRef<HTMLDivElement>(null)
   const yearsRef = useRef<HTMLDivElement>(null)
-  const groundRef = useRef<HTMLDivElement>(null)
+  const groundRef = useRef<HTMLCanvasElement>(null)
   const fillRef = useRef<HTMLSpanElement>(null)
   const [active, setActive] = useState(0)
   const [moved, setMoved] = useState(false)
   const reduceMotion = useReducedMotion()
   const milestone = milestones[active]
 
+  const travel = useRef(0)
   const scrollToStage = useCallback((i: number) => {
     const track = trackRef.current
     if (!track) return
-    window.scrollTo({ top: track.offsetTop + ((track.offsetHeight - window.innerHeight) * i) / LAST, behavior: 'smooth' })
+    cancelAnimationFrame(travel.current)
+    const from = window.scrollY
+    const step = (track.offsetHeight - window.innerHeight) / LAST
+    const distance = track.offsetTop + step * i - from
+    const stages = Math.abs(distance) / step
+    if (reduceMotion || stages < 0.004) { window.scrollTo({ top: from + distance, behavior: 'instant' }); return }
+    const duration = Math.min(3400, Math.max(450, stages * 1750))
+    const begin = performance.now()
+    const tick = (now: number) => {
+      const t = clamp((now - begin) / duration)
+      window.scrollTo({ top: from + distance * pace(t), behavior: 'instant' })
+      if (t < 1) travel.current = requestAnimationFrame(tick)
+    }
+    travel.current = requestAnimationFrame(tick)
+  }, [reduceMotion])
+
+  // Qualquer gesto da pessoa assume o controle na hora.
+  useEffect(() => {
+    const stop = () => cancelAnimationFrame(travel.current)
+    const events = ['wheel', 'touchstart', 'keydown'] as const
+    events.forEach(e => window.addEventListener(e, stop, { passive: true }))
+    return () => { stop(); events.forEach(e => window.removeEventListener(e, stop)) }
   }, [])
 
   useEffect(() => {
     const track = trackRef.current!, stage = stageRef.current!, canvas = canvasRef.current!
     const ctx = canvas.getContext('2d')!
+    const floor = groundRef.current!
+    const floorCtx = floor.getContext('2d')!
+    const ground = new Ground()
     const runs: (HTMLImageElement | undefined)[] = []
+    const moves: (HTMLImageElement | undefined)[] = []
     const stills: (HTMLImageElement | undefined)[] = []
     let requested = false
     let frame = 0, last = 0, visible = false
-    let position = -1, phase = 0, running = 0, facing = 1, still = 0
+    let position = -1, facing = 1, shown = 0
     let stacked = false
-    let w = 0, h = 0, unit = 1, segment = 1, shown = 0
+    let w = 0, h = 0, unit = 1, segment = 1, footY = 0, floorTop = 0, floorScale = 1, runnerX = 0
 
     const request = async () => {
       if (requested) return
       requested = true
+      await Promise.all(STILL.map((src, i) => load(src).then(img => { stills[i] = img }, () => {})))
       for (let i = 0; i <= LAST; i++) {
-        load(STILL[i]).then(img => { stills[i] = img }, () => {})
-        await load(RUN[i]).then(img => { runs[i] = img }, () => {})
+        await Promise.all([
+          load(MOVE[i]).then(img => { moves[i] = img }, () => {}),
+          load(RUN[i]).then(img => { runs[i] = img }, () => {}),
+        ])
       }
     }
 
     const measure = () => {
       w = stage.clientWidth
       h = stage.clientHeight
-      const narrow = w < 900 && h > w
-      stacked = narrow
+      stacked = w < 900 && h > w
       // pixels por metro: o adulto ocupa parte fixa da altura da tela
-      unit = (h * (narrow ? 0.40 : 0.66)) / HEIGHT
-      segment = Math.max(w * 1.25, unit * 7.5)
+      unit = (h * (stacked ? 0.4 : 0.65)) / HEIGHT
+      segment = unit * LEG
+      footY = h * (stacked ? 0.83 : 0.8)
+      runnerX = w * (stacked ? 0.5 : 0.56)
       stage.style.setProperty('--unit', `${unit}px`)
       stage.style.setProperty('--segment', `${segment}px`)
+      stage.style.setProperty('--floor', `${h - footY}px`)
+      stage.style.setProperty('--runner', `${runnerX}px`)
       const frameH = (unit * HEIGHT) / PERSON
       const dpr = Math.min(2, window.devicePixelRatio || 1)
       const box = { h: frameH, w: (frameH * 840) / 900 }
@@ -108,74 +163,130 @@ export default function ExperienceSection() {
       canvas.style.height = `${box.h}px`
       canvas.width = Math.round(Math.min(840, box.w * dpr))
       canvas.height = Math.round((canvas.width * 900) / 840)
+      floorTop = Math.floor(footY - unit * 0.62)
+      floorScale = Math.min(1.5, dpr)
+      floor.style.top = `${floorTop}px`
+      floor.style.height = `${h - floorTop}px`
+      floor.width = Math.round(w * floorScale)
+      floor.height = Math.round((h - floorTop) * floorScale)
     }
 
-    const drawPerson = (i: number, alpha: number, scale: number) => {
+    /** Quadro exato para `u` metros percorridos dentro do trecho, no sentido em que se corre. */
+    const drawPerson = (i: number, u: number, scale: number) => {
       const W = canvas.width, H = canvas.height
       const dw = W * scale, dh = H * scale
       const dx = (W - dw) / 2, dy = H * GROUND * (1 - scale)
-      const sheet = runs[i], pose = stills[i]
-      if (sheet && still < 1) {
-        const n = Math.floor((((phase % 1) + 1) % 1) * FRAMES) % FRAMES
-        const cw = sheet.naturalWidth / COLS, ch = sheet.naturalHeight / (FRAMES / COLS)
-        ctx.globalAlpha = alpha * (pose ? 1 - Math.max(0, still - 0.35) / 0.65 : 1)
-        ctx.drawImage(sheet, (n % COLS) * cw, Math.floor(n / COLS) * ch, cw, ch, dx, dy, dw, dh)
+      const cell = (img: HTMLImageElement | undefined, n: number, cols: number, rows: number) => {
+        if (!img) return false
+        const cw = img.naturalWidth / cols, ch = img.naturalHeight / rows
+        ctx.drawImage(img, (n % cols) * cw, Math.floor(n / cols) * ch, cw, ch, dx, dy, dw, dh)
+        return true
       }
-      if (pose && (still > 0 || !sheet)) {
-        // respiração quase imperceptível
-        const breathe = reduceMotion ? 0 : Math.sin(last / 620) * 0.0022 * dh
-        ctx.globalAlpha = alpha * (sheet ? Math.min(1, still / 0.65) : 1)
-        ctx.drawImage(pose, dx, dy - breathe, dw, dh + breathe * 0.97)
+      if (!reduceMotion) {
+        if (u > 0 && u < RAMP) {
+          const n = Math.round(Math.sqrt(u / RAMP) * (START_FRAMES + 1)) - 1
+          if (n >= 0 && n < START_FRAMES && cell(moves[i], n, MOVE_COLS, MOVE_ROWS)) return
+          if (n >= START_FRAMES && cell(runs[i], 0, RUN_COLS, RUN_ROWS)) return
+        } else if (u >= RAMP && u < LEG - RAMP) {
+          const cycle = ((u - RAMP) / STRIDE) % 1
+          if (cell(runs[i], Math.floor(cycle * RUN_FRAMES) % RUN_FRAMES, RUN_COLS, RUN_ROWS)) return
+        } else if (u >= LEG - RAMP && u < LEG) {
+          const n = Math.round((1 - Math.sqrt((LEG - u) / RAMP)) * STOP_FRAMES) - 1
+          if (n < 0 && cell(runs[i], 0, RUN_COLS, RUN_ROWS)) return
+          if (n >= 0 && n < STOP_FRAMES - 1 && cell(moves[i], START_FRAMES + n, MOVE_COLS, MOVE_ROWS)) return
+        }
       }
+      const pose = stills[i]
+      if (!pose) return
+      const breathe = reduceMotion ? 0 : Math.sin(last / 620) * 0.0022 * dh
+      ctx.drawImage(pose, dx, dy - breathe, dw, dh + breathe * 0.97)
+    }
+
+    /** Anel de luz que sobe pelo corpo na virada de idade: embaixo dele já é a próxima fase. */
+    const ring = (y: number, front: boolean, ink: Rgb, force: number) => {
+      const W = canvas.width, r = W * 0.27
+      ctx.save()
+      ctx.beginPath()
+      ctx.ellipse(W * 0.52, y, r, r * 0.13, 0, front ? 0 : Math.PI, front ? Math.PI : Math.PI * 2)
+      ctx.lineCap = 'round'
+      ctx.globalAlpha = force
+      ctx.strokeStyle = `rgb(${ink.join(' ')})`
+      ctx.lineWidth = W * 0.016
+      ctx.stroke()
+      ctx.strokeStyle = '#fff'
+      ctx.lineWidth = W * 0.007
+      ctx.stroke()
+      ctx.restore()
     }
 
     const render = (now: number) => {
       if (!worldRef.current) return
       const dt = clamp((now - last) / 1000, 0.001, 0.05)
       last = now
-      const room = track.offsetHeight - h
-      const target = clamp((window.scrollY - track.offsetTop) / room) * LAST
+      const target = clamp((window.scrollY - track.offsetTop) / (track.offsetHeight - h)) * LAST
       const before = position < 0 ? target : position
-      position = position < 0 || reduceMotion ? target : before + (target - before) * (1 - Math.exp(-dt * 7))
-      if (Math.abs(target - position) < 0.0004) position = target
+      position = position < 0 || reduceMotion ? target : before + (target - before) * (1 - Math.exp(-dt * 16))
+      if (Math.abs(target - position) < 0.0012) position = target
       position = clamp(position, 0, LAST)
 
-      const metres = ((position - before) * segment) / unit
-      const speed = Math.abs(metres) / dt
-      // rolagem muito rápida não vira borrão: a passada tem um ritmo máximo
-      phase += Math.min(Math.abs(metres) / STRIDE, dt * 2.3)
-      running += ((speed > 0.12 ? 1 : 0) - running) * (1 - Math.exp(-dt * (speed > 0.12 ? 22 : 7)))
-      still = reduceMotion ? 1 : clamp((0.55 - running) / 0.55)
-      if (speed > 0.3) facing = metres < 0 ? -1 : 1
-      else if (still === 1) facing = 1
+      const metres = (position - before) * LEG
+      if (Math.abs(metres) > 0.0005) facing = metres < 0 ? -1 : 1
+      const at = Math.min(position, LAST - 0.00001)
+      const sky = mix(SKY, at), earth = mix(EARTH, at), ink = mix(INK, at)
 
+      // pisadas: um toque no chão cada vez que a passada cruza o ponto de contato
       const i = Math.min(LAST - 1, Math.floor(position))
-      const t = smooth(0.42, 0.58, position - i)
-      ctx.clearRect(0, 0, canvas.width, canvas.height)
-      // durante a virada o menino estica até a altura do próximo
-      const tall = [1.36, 1.66, 1.74, 1.78]
-      const size = tall[i] + (tall[i + 1] - tall[i]) * t
-      if (t < 1) drawPerson(i, t < 0.5 ? 1 : 1 - (t - 0.5) * 2, GROWTH[i] * (size / tall[i]))
-      if (t > 0) drawPerson(i + 1, t > 0.5 ? 1 : t * 2, GROWTH[i + 1] * (size / tall[i + 1]))
-      ctx.globalAlpha = 1
+      const inside = (position - i) * LEG
+      if (!reduceMotion && Math.abs(metres) > 0.0005 && Math.abs(metres) < 1.2) {
+        const base = Math.min(LAST - 1, Math.floor(Math.min(before, position)))
+        const along = (p: number) => { const m = (p - base) * LEG; return ((facing > 0 ? m : LEG - m) - RAMP) / STRIDE }
+        const a = along(before), b = along(position)
+        for (const foot of LANDINGS) {
+          if (Math.floor(b - foot.at) > Math.floor(a - foot.at) && b > -0.3) {
+            const slow = Math.min(1, 0.55 + Math.abs(metres) / dt / 8)
+            ground.step(position * LEG + facing * REACH, foot.z, now / 1000, slow, facing)
+          }
+        }
+      }
+
+      // personagem: antes e depois da virada, com um corte limpo no anel
+      const u = facing > 0 ? inside : LEG - inside
+      const growing = clamp((inside - LEG * 0.36) / (LEG * 0.28))
+      const size = TALL[i] + (TALL[i + 1] - TALL[i]) * smooth(0, 1, growing)
+      const W = canvas.width, H = canvas.height
+      ctx.clearRect(0, 0, W, H)
+      const paint = (k: number) => drawPerson(k, u, GROWTH[k] * (size / TALL[k]))
+      if (growing <= 0 || reduceMotion) paint(reduceMotion ? Math.round(position) : i)
+      else if (growing >= 1) paint(i + 1)
+      else {
+        const foot = H * GROUND, head = foot - ((size + 0.12) / HEIGHT) * PERSON * H
+        const y = foot + (head - foot) * growing
+        const force = Math.min(1, growing * 8, (1 - growing) * 8)
+        ring(y, false, ink, force)
+        ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, y); ctx.clip(); paint(i); ctx.restore()
+        ctx.save(); ctx.beginPath(); ctx.rect(0, y, W, H - y); ctx.clip(); paint(i + 1); ctx.restore()
+        ring(y, true, ink, force)
+      }
       canvas.style.transform = `translateX(-50%) scaleX(${facing})`
 
       const x = position * segment
-      worldRef.current!.style.transform = `translate3d(${-x}px,0,0)`
+      worldRef.current.style.transform = `translate3d(${-x}px,0,0)`
       // no computador o texto fica à esquerda: o cenário some antes de passar por trás dele
-      if (!stacked) {
-        Array.from(worldRef.current!.children).forEach((el, k) => {
-          const img = el as HTMLImageElement
-          const middle = k * segment - x + img.offsetWidth * 0.46
-          img.style.opacity = String(smooth(-w * 0.27, -w * 0.08, middle))
-        })
-      }
+      Array.from(worldRef.current.children).forEach((el, k) => {
+        const img = el as HTMLImageElement
+        img.style.opacity = stacked ? '1' : String(smooth(-w * 0.27, -w * 0.08, k * segment - x + img.offsetWidth * 0.46))
+      })
       yearsRef.current!.style.transform = `translate3d(${-x * 0.62}px,0,0)`
-      groundRef.current!.style.setProperty('--shift', `${-x}px`)
-      stage.style.setProperty('--sky', mix(SKY, Math.min(position, LAST - 0.0001)))
-      stage.style.setProperty('--earth', mix(EARTH, Math.min(position, LAST - 0.0001)))
-      stage.style.setProperty('--ink', mix(INK, Math.min(position, LAST - 0.0001)))
+      stage.style.setProperty('--sky', `rgb(${sky.join(' ')})`)
+      stage.style.setProperty('--earth', `rgb(${earth.join(' ')})`)
+      stage.style.setProperty('--ink', `rgb(${ink.join(' ')})`)
       fillRef.current!.style.transform = `scaleX(${position / LAST})`
+
+      floorCtx.setTransform(floorScale, 0, 0, floorScale, 0, 0)
+      ground.draw(floorCtx, {
+        width: w, height: h - floorTop, runnerX, footY: footY - floorTop, unit,
+        x: position * LEG, now: now / 1000, dt, sky, earth, ink, still: !!reduceMotion,
+      })
 
       const next = Math.round(position)
       if (next !== shown) { shown = next; setActive(next) }
@@ -245,7 +356,7 @@ export default function ExperienceSection() {
   const endDrag = () => { if (drag.current) settle.current(); drag.current = null }
 
   return (
-    <section id="experiencia" ref={trackRef} className="xp-track" data-snap-steps={milestones.length} data-snap-duration={1500} style={{ height: `${LAST * 100 + 100}vh` }} aria-label="Experiência profissional">
+    <section id="experiencia" ref={trackRef} className="xp-track" data-snap-steps={milestones.length} data-snap-duration={1750} style={{ height: `${LAST * 100 + 100}vh` }} aria-label="Experiência profissional">
       <div
         ref={stageRef}
         className="xp-stage"
@@ -258,7 +369,7 @@ export default function ExperienceSection() {
           {milestones.map((m, i) => <span key={m.id} style={{ '--i': i } as React.CSSProperties}>{m.year}</span>)}
         </div>
 
-        <div ref={groundRef} className="xp-ground" aria-hidden="true"><div /></div>
+        <canvas ref={groundRef} className="xp-ground" aria-hidden="true" />
 
         <div ref={worldRef} className="xp-world" aria-hidden="true">
           {SCENERY.map((src, i) => (
