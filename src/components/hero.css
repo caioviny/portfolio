@@ -2,7 +2,8 @@
 .hero-field { position: absolute; inset: 0; opacity: 0.5; pointer-events: none; }
 /* Clareia só o código do fundo atrás dos textos, por baixo do nome e da mesa. */
 .hero-veil { position: absolute; z-index: 0; border-radius: 40px; background: #F1F7FF; opacity: 0.9; filter: blur(16px); pointer-events: none; }
-.hero.is-tall .hero-veil { display: none; }
+.hero.is-tall .hero-veil { background: #F1F2F6; }
+.hero.is-tall .hero-veil + .hero-veil { display: none; }
 .hero-name { position: absolute; left: 0; right: 0; margin: 0; z-index: 1; text-align: center; white-space: nowrap; font: 800 var(--name)/0.95 Poppins, sans-serif; letter-spacing: -0.035em; }
 .hero-name small { display: block; margin-bottom: 0.35em; font: 600 max(1.05rem, calc(var(--name) * 0.13))/1.2 Poppins, sans-serif; letter-spacing: 0; }
 .hero-name i { display: inline-block; font-style: normal; color: var(--c); animation: hero-letter 0.9s cubic-bezier(0.2, 1.2, 0.35, 1) backwards; animation-delay: var(--d); transition: transform 0.35s cubic-bezier(0.2, 1.8, 0.4, 1); }

@@ -248,6 +248,8 @@ export default function InteractiveField() {
       if (reduceMotion) draw(performance.now())
     }
     const onLeave = () => { target.active = false }
+    // No toque não existe "sair": sem isto o último ponto tocado ficaria aceso.
+    const onRelease = (e: PointerEvent) => { if (e.pointerType !== 'mouse') target.active = false }
     const onDown = (e: PointerEvent) => {
       const p = toLocal(e)
       if (!p.inside || reduceMotion) return
@@ -279,6 +281,8 @@ export default function InteractiveField() {
 
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerdown', onDown)
+    window.addEventListener('pointerup', onRelease)
+    window.addEventListener('pointercancel', onRelease)
     document.addEventListener('pointerleave', onLeave)
     document.addEventListener('visibilitychange', onVisibilityChange)
 
@@ -288,6 +292,8 @@ export default function InteractiveField() {
       visibility.disconnect()
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerdown', onDown)
+      window.removeEventListener('pointerup', onRelease)
+      window.removeEventListener('pointercancel', onRelease)
       document.removeEventListener('pointerleave', onLeave)
       document.removeEventListener('visibilitychange', onVisibilityChange)
     }
