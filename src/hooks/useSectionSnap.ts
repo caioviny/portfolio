@@ -36,6 +36,7 @@ function useSectionSnap() {
     let animating = false
     let lockedUntil = 0
     let frame = 0
+    let timer = 0
 
     const snapPoints = () => {
       const vh = window.innerHeight
@@ -109,7 +110,13 @@ function useSectionSnap() {
         const next = points[current + 1]
         if (!next) return
         e.preventDefault()
-        animateTo(next.start, next.el === section.el ? next.travel : 0)
+        if (next.el === section.el) { animateTo(next.start, next.travel); return }
+        // A seção pode pedir um instante antes de sair (na Experiência, o personagem puxa a tela).
+        const leave = new CustomEvent('saindo', { detail: { wait: 0, travel: 0 } })
+        section.el.dispatchEvent(leave)
+        if (!leave.detail.wait) { animateTo(next.start); return }
+        animating = true
+        timer = window.setTimeout(() => animateTo(next.start, leave.detail.travel), leave.detail.wait)
       } else {
         if (y + delta >= section.start) return
         e.preventDefault()
@@ -122,6 +129,7 @@ function useSectionSnap() {
     const cancel = () => {
       if (!animating) return
       cancelAnimationFrame(frame)
+      clearTimeout(timer)
       animating = false
     }
 
@@ -133,6 +141,7 @@ function useSectionSnap() {
       window.removeEventListener('keydown', cancel)
       window.removeEventListener('mousedown', cancel)
       cancelAnimationFrame(frame)
+      clearTimeout(timer)
     }
   }, [])
 }

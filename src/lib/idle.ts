@@ -1,13 +1,12 @@
-/** Roteiro do personagem parado: respira e pisca, dá um tchau e, depois de um tempo, toma um café. */
-export type Sheet = 'live' | 'coffee'
-interface Step { at: number; for: number; sheet: Sheet; frame: number; next: number }
-export interface Script { steps: Step[]; intro: number; length: number }
+/** Roteiro do personagem parado: descansa e pisca, dá um tchau e, depois de um tempo, toma um café. */
+export type Sheet = 'still' | 'live' | 'coffee' | 'gesture'
+interface Step { at: number; sheet: Sheet; frame: number }
+export interface Script { steps: Step[]; calm: number; intro: number; length: number }
 
-// folha "live": 0-31 respiração, 32 piscada, 33-36 passagem para o aceno, 37-47 levanta a mão, 48-55 balança
-const BREATHS = 32, BLINK = 32, READY = 33, RAISE = 37, SWING = 48
-// folha "coffee": 0-5 mão às costas, 6-11 mostra a caneca, 12-20 bebe, 21-23 passagem da respiração, 24-25 caneca oscilando
-const TO_COFFEE = 21, SWAY = 24
-const BREATH = 4.4
+// folha "live": 0 piscada, 1-16 levanta a mão, 17-28 balança
+const BLINK = 0, RAISE = 1, RAISED = 16, SWING = 17, SWUNG = 28
+// folha "coffee": 0-5 mão às costas, 6-11 mostra a caneca, 12-20 bebe
+const BEHIND = 5, SHOWN = 11, MOUTH = 20
 
 const range = (from: number, to: number) => {
   const step = from <= to ? 1 : -1
@@ -17,54 +16,75 @@ const range = (from: number, to: number) => {
 export function idleScript(coffee: boolean, wave: boolean): Script {
   const steps: Step[] = []
   let at = 0
-  const add = (sheet: Sheet, frame: number, time: number, next = frame) => { steps.push({ at, for: time, sheet, frame, next }); at += time }
+  const add = (sheet: Sheet, frame: number, time: number) => { steps.push({ at, sheet, frame }); at += time }
   const play = (sheet: Sheet, frames: number[], fps: number) => frames.forEach(f => add(sheet, f, 1 / fps))
-  const breathe = (times: number) => {
-    for (let n = 0; n < times; n++) {
-      for (let k = 0; k < BREATHS; k++) add('live', k, BREATH / BREATHS, (k + 1) % BREATHS)
-      add('live', BLINK, 0.12)
-    }
+  const blink = () => add('live', BLINK, 0.12)
+  const rest = () => {
+    add('still', 0, 2.4); blink()
+    add('still', 0, 3.1); blink()
+    add('still', 0, 0.16); blink()
+    add('still', 0, 1.2)
   }
   const hello = () => {
-    add('live', 0, 0.12)
-    play('live', range(READY, READY + 3), 18)
-    play('live', range(RAISE, RAISE + 10), 20)
-    play('live', [...range(SWING, SWING + 7), ...range(SWING + 6, SWING), ...range(SWING + 1, SWING + 7), ...range(SWING + 6, SWING)], 13)
-    play('live', range(RAISE + 10, RAISE), 22)
-    play('live', range(READY + 3, READY), 18)
+    play('live', range(RAISE, RAISED), 24)
+    play('live', [...range(SWING, SWUNG), ...range(SWUNG - 1, SWING), ...range(SWING + 1, SWUNG), ...range(SWUNG - 1, SWING)], 20)
+    play('live', range(RAISED, RAISE), 26)
   }
-  const sip = () => {
-    play('coffee', range(12, 19), 15)
-    add('coffee', 20, 1.1)
-    play('coffee', range(19, 12), 15)
-  }
-  const hold = (times: number) => { for (let n = 0; n < times; n++) play('coffee', [11, SWAY, SWAY + 1, 12, SWAY + 1, SWAY], 3.4) }
   const drink = () => {
-    play('coffee', range(TO_COFFEE, TO_COFFEE + 2), 16)
-    play('coffee', range(0, 5), 14)
-    add('coffee', 5, 0.3)
-    play('coffee', range(6, 11), 14)
-    hold(1); sip(); hold(2); sip(); hold(1)
-    play('coffee', range(11, 6), 14)
-    add('coffee', 5, 0.25)
-    play('coffee', range(5, 0), 14)
-    play('coffee', range(TO_COFFEE + 2, TO_COFFEE), 16)
+    const sip = () => { play('coffee', range(SHOWN + 1, MOUTH - 1), 16); add('coffee', MOUTH, 1.1); play('coffee', range(MOUTH - 1, SHOWN + 1), 16) }
+    play('coffee', range(0, BEHIND), 16)
+    add('coffee', BEHIND, 0.25)
+    play('coffee', range(BEHIND + 1, SHOWN), 16)
+    add('coffee', SHOWN, 1.6); sip()
+    add('coffee', SHOWN, 3.2); sip()
+    add('coffee', SHOWN, 1.6)
+    play('coffee', range(SHOWN, BEHIND + 1), 16)
+    add('coffee', BEHIND, 0.2)
+    play('coffee', range(BEHIND, 0), 16)
   }
 
+  add('still', 0, 0.3)
   if (wave) hello()
-  breathe(1)
+  const calm = at
+  rest()
   const intro = at
-  if (coffee) { drink(); breathe(3) } else breathe(1)
+  if (coffee) { drink(); rest(); rest() }
   if (wave) hello()
-  breathe(1)
-  return { steps, intro, length: at }
+  rest()
+  return { steps, calm, intro, length: at }
 }
 
-/** Quadro do instante `t`, em segundos; `blend` suaviza vizinhos a menos de um pixel de distância. */
-export function idleAt({ steps, intro, length }: Script, t: number) {
+/** Quadro do instante `t`, em segundos. */
+export function idleAt({ steps, intro, length }: Script, t: number): Step {
   const time = t < length ? t : intro + ((t - intro) % (length - intro))
   let a = 0, b = steps.length - 1
   while (a < b) { const m = (a + b + 1) >> 1; if (steps[m].at <= time) a = m; else b = m - 1 }
-  const s = steps[a]
-  return { sheet: s.sheet, frame: s.frame, next: s.next, blend: s.next === s.frame ? 0 : Math.min(1, (time - s.at) / s.for) }
+  return steps[a]
+}
+
+/**
+ * Gestos que respondem à pessoa. Folha "gesture": 0-9 estica o braço até a legenda, 10-27 puxa a tela para cima.
+ * `contact` é o instante em que a mão encosta (ou começa a puxar).
+ */
+export interface Gesture { steps: Step[]; contact: number; length: number }
+
+const gesture = (parts: [Sheet, number[], number][], contactAfter: number): Gesture => {
+  const steps: Step[] = []
+  let at = 0, contact = 0
+  parts.forEach(([sheet, frames, fps], k) => {
+    if (k === contactAfter) contact = at
+    frames.forEach(frame => { steps.push({ at, sheet, frame }); at += 1 / fps })
+  })
+  return { steps, contact, length: at }
+}
+/** Legenda ao lado: braço estendido. */
+export const TOUCH_SIDE = gesture([['gesture', range(0, 8), 24], ['gesture', [9], 5], ['gesture', range(8, 0), 24]], 1)
+/** Legenda em cima, no celular: mão para o alto. */
+export const TOUCH_UP = gesture([['live', range(RAISE, RAISED - 1), 34], ['live', [RAISED], 5], ['live', range(RAISED - 1, RAISE), 34]], 1)
+export const PULL = gesture([['gesture', range(10, 14), 20], ['gesture', range(15, 26), 20], ['gesture', [27], 1.2]], 1)
+
+export function gestureAt({ steps }: Gesture, t: number): Step {
+  let s = steps[0]
+  for (const step of steps) if (step.at <= t) s = step
+  return s
 }

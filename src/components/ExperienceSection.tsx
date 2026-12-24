@@ -3,7 +3,8 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { ChevronRight } from 'lucide-react'
 import { milestones } from '../data/experiences'
 import { Ground, type Rgb } from '../lib/ground'
-import { idleAt, idleScript } from '../lib/idle'
+import { Alive } from '../lib/alive'
+import { gestureAt, idleAt, idleScript, PULL, TOUCH_SIDE, TOUCH_UP, type Gesture } from '../lib/idle'
 import './experience.css'
 
 import run0 from '../assets/corrida/fase-0.webp'
@@ -40,10 +41,22 @@ const STILL = [still0, still1, still2, still3]
 const SCENERY = [scenery0, scenery1, scenery2, scenery3]
 /** Parado: respira, pisca e dá tchau; o adulto também toma café. O menino não toma. */
 const LIVE = [live0, live1, live2, live3]
+const extra = import.meta.glob<string>('../assets/corrida/{gestos,volta}-*.webp', { eager: true, query: '?url', import: 'default' })
+const GESTURE = milestones.map((_, i) => extra[`../assets/corrida/gestos-${i}.webp`])
+/** Freada (9) e arrancada (9) correndo de volta, para a esquerda. */
+const BACK = milestones.map((_, i) => extra[`../assets/corrida/volta-${i}.webp`])
 const COFFEE = [undefined, coffee1, coffee2, coffee3]
-/** Onde o recorte das folhas de vida e café entra no quadro inteiro de 620 px. */
-const LIVE_COLS = 7, LIVE_X = 100, FRAME_W = 620
-const LIVE_ROWS = { live: 8, coffee: 4 }
+/** Quadros parados têm resolução maior; as folhas trazem só do quadril para cima, a partir de (x, topo da fase). */
+const PLATE_W = 900, PLATE_H = 964
+const LIVE_COLS = 6
+const LIVE_LEFT = { live: 145, coffee: 145, gesture: 40 }
+const LIVE_TOP = [180, 0, 0, 0]
+const LIVE_H = [511, 614, 614, 614]
+/** Onde a mão encosta na legenda, em metros a partir de quem corre: ao lado (computador) e no alto (celular). */
+const HAND_SIDE = [[-0.66, 1.17], [-0.8, 1.39], [-0.84, 1.47], [-0.86, 1.5]]
+const HAND_UP = [[-0.21, 1.325], [-0.22, 1.67], [-0.23, 1.75], [-0.24, 1.785]]
+/** Centro do corpo dentro do quadro. */
+const BODY = 0.53
 /** Lugar de cada projeto na imagem da escada, em % (esquerda, topo, largura, altura). */
 const STEPS: [string, string, number, number, number, number][] = [
   ['plugins-qgis', 'Plugins QGIS', 7.3, 76.7, 23, 17.7],
@@ -94,7 +107,8 @@ const pace = (t: number, ramp = 0.23) => {
   return v * (t - ramp / 2)
 }
 
-const load = (src: string) => new Promise<HTMLImageElement>((ok, fail) => {
+const load = (src: string | undefined) => new Promise<HTMLImageElement>((ok, fail) => {
+  if (!src) { fail(); return }
   const img = new Image()
   img.onload = () => img.decode().then(() => ok(img), () => ok(img))
   img.onerror = fail
@@ -114,7 +128,12 @@ export default function ExperienceSection() {
   /** Fase em que ele está parado; correndo, fica nulo. */
   const [resting, setResting] = useState<number | null>(null)
   const reduceMotion = useReducedMotion()
+  /** Legenda completa aberta; fecha sozinha quando ele volta a correr. */
+  const [open, setOpen] = useState(false)
+  const [tapped, setTapped] = useState(0)
+  const touch = useRef<(done: () => void) => void>(done => done())
   const milestone = milestones[active]
+  const toggle = () => touch.current(() => { setOpen(v => !v); setTapped(n => n + 1) })
 
   const travel = useRef(0)
   const scrollToStage = useCallback((i: number) => {
@@ -150,6 +169,12 @@ export default function ExperienceSection() {
     const floor = groundRef.current!
     const floorCtx = floor.getContext('2d')!
     const ground = new Ground()
+    const alive = reduceMotion ? null : Alive.create()
+    const plate = document.createElement('canvas')
+    plate.width = PLATE_W
+    plate.height = PLATE_H
+    const plateCtx = plate.getContext('2d')!
+    let plateKey = ''
     const runs: (HTMLImageElement | undefined)[] = []
     const moves: (HTMLImageElement | undefined)[] = []
     const stills: (HTMLImageElement | undefined)[] = []
@@ -158,6 +183,10 @@ export default function ExperienceSection() {
     const asked: boolean[] = []
     let restStage = -1, restStart = 0, restShown: number | null = null
     let script = idleScript(false, true)
+    const gestures: (HTMLImageElement | undefined)[] = []
+    const backs: (HTMLImageElement | undefined)[] = []
+    let acting: { gesture: Gesture; start: number; done?: () => void } | null = null
+    let aliveSince = 0, pulled = false, handFor = 0
     let requested = false
     let frame = 0, last = 0, visible = false
     let position = -1, facing = 1, shown = 0
@@ -175,7 +204,13 @@ export default function ExperienceSection() {
         ])
       }
       // a vida parada vem depois: correr primeiro
-      for (let i = 0; i <= LAST; i++) await load(LIVE[i]).then(img => { lives[i] = img }, () => {})
+      for (let i = 0; i <= LAST; i++) {
+        await Promise.all([
+          load(LIVE[i]).then(img => { lives[i] = img }, () => {}),
+          load(GESTURE[i]).then(img => { gestures[i] = img }, () => {}),
+        ])
+      }
+      for (let i = 0; i <= LAST; i++) await load(BACK[i]).then(img => { backs[i] = img }, () => {})
     }
 
     const measure = () => {
@@ -186,7 +221,7 @@ export default function ExperienceSection() {
       unit = (h * (stacked ? 0.372 : 0.65)) / HEIGHT
       segment = unit * LEG
       footY = h * (stacked ? 0.84 : 0.8)
-      runnerX = w * (stacked ? 0.3 : 0.53)
+      runnerX = w * (stacked ? 0.3 : 0.56)
       stage.style.setProperty('--unit', `${unit}px`)
       stage.style.setProperty('--segment', `${segment}px`)
       stage.style.setProperty('--floor', `${h - footY}px`)
@@ -194,10 +229,14 @@ export default function ExperienceSection() {
       const frameH = (unit * HEIGHT) / PERSON
       const dpr = Math.min(2, window.devicePixelRatio || 1)
       const box = { h: frameH, w: (frameH * 840) / 900 }
-      canvas.style.width = `${box.w}px`
-      canvas.style.height = `${box.h}px`
-      canvas.width = Math.round(Math.min(840, box.w * dpr))
+      // cada ponto do desenho cai exatamente em um ponto da tela: nada é reamostrado pelo navegador
+      canvas.width = 2 * Math.round(Math.min(1200, box.w * dpr) / 2)
       canvas.height = Math.round((canvas.width * 900) / 840)
+      const density = canvas.width < 1200 ? dpr : canvas.width / box.w
+      canvas.style.width = `${canvas.width / density}px`
+      canvas.style.height = `${canvas.height / density}px`
+      canvas.style.left = `${Math.round(runnerX * dpr - (canvas.width / density) * dpr / 2) / dpr}px`
+      canvas.style.top = `${Math.round((footY + unit * 0.13) * dpr - (canvas.height / density) * dpr) / dpr}px`
       floorTop = Math.floor(footY - unit * 0.62)
       floorScale = Math.min(1.5, dpr)
       floor.style.top = `${floorTop}px`
@@ -211,15 +250,20 @@ export default function ExperienceSection() {
       const W = canvas.width, H = canvas.height
       const dw = W * scale, dh = H * scale
       const dx = (W - dw) / 2, dy = H * GROUND * (1 - scale)
-      const cell = (img: HTMLImageElement | undefined, n: number, cols: number, rows: number) => {
+      // a corrida de volta é a mesma, espelhada em torno do corpo
+      const cell = (img: HTMLImageElement | undefined, n: number, cols: number, rows: number, mirror = facing < 0) => {
         if (!img) return false
+        ctx.save()
+        if (mirror) { ctx.translate(2 * (dx + BODY * dw), 0); ctx.scale(-1, 1) }
         const cw = img.naturalWidth / cols, ch = img.naturalHeight / rows
         ctx.drawImage(img, (n % cols) * cw, Math.floor(n / cols) * ch, cw, ch, dx, dy, dw, dh)
+        ctx.restore()
         return true
       }
       if (!reduceMotion) {
         if (u > 0 && u < RAMP) {
           const n = Math.round(Math.sqrt(u / RAMP) * (START_FRAMES + 1)) - 1
+          if (n >= 0 && n < START_FRAMES && facing < 0 && cell(backs[i], 9 + n, MOVE_COLS, MOVE_ROWS, false)) return
           if (n >= 0 && n < START_FRAMES && cell(moves[i], n, MOVE_COLS, MOVE_ROWS)) return
           if (n >= START_FRAMES && cell(runs[i], 0, RUN_COLS, RUN_ROWS)) return
         } else if (u >= RAMP && u < LEG - RAMP) {
@@ -228,22 +272,34 @@ export default function ExperienceSection() {
         } else if (u >= LEG - RAMP && u < LEG) {
           const n = Math.round((1 - Math.sqrt((LEG - u) / RAMP)) * STOP_FRAMES) - 1
           if (n < 0 && cell(runs[i], 0, RUN_COLS, RUN_ROWS)) return
+          if (n >= 0 && n < STOP_FRAMES - 1 && facing < 0 && cell(backs[i], n, MOVE_COLS, MOVE_ROWS, false)) return
           if (n >= 0 && n < STOP_FRAMES - 1 && cell(moves[i], START_FRAMES + n, MOVE_COLS, MOVE_ROWS)) return
         }
       }
       const pose = stills[i]
       if (!pose) return
-      const moment = !reduceMotion && restStage === i ? idleAt(script, (last - restStart) / 1000) : null
-      const sheet = moment && (moment.sheet === 'coffee' ? coffees[i] : lives[i])
-      if (!moment || !sheet) { ctx.drawImage(pose, dx, dy, dw, dh); return }
-      const k = dw / FRAME_W
-      const cw = sheet.naturalWidth / LIVE_COLS, ch = sheet.naturalHeight / LIVE_ROWS[moment.sheet]
-      // pernas da pose parada; do quadril para cima, o quadro vivo (as últimas 8 linhas dele esmaecem)
-      const cut = ch - 11
-      ctx.drawImage(pose, 0, cut, pose.naturalWidth, pose.naturalHeight - cut, dx, dy + cut * k, dw, dh - cut * k)
-      const upper = (n: number) => ctx.drawImage(sheet, (n % LIVE_COLS) * cw, Math.floor(n / LIVE_COLS) * ch, cw, ch, dx + LIVE_X * k, dy, cw * k, ch * k)
-      upper(moment.frame)
-      if (moment.blend > 0.02) { ctx.globalAlpha = moment.blend; upper(moment.next); ctx.globalAlpha = 1 }
+      const seconds = (last - restStart) / 1000
+      const moment = reduceMotion || restStage !== i ? null
+        : acting ? gestureAt(acting.gesture, (last - acting.start) / 1000) : idleAt(script, seconds)
+      const sheet = moment && { still: undefined, live: lives[i], coffee: coffees[i], gesture: gestures[i] }[moment.sheet]
+      const key = `${i}:${sheet ? moment!.sheet + moment!.frame : 'still'}`
+      if (key !== plateKey) {
+        plateKey = key
+        plateCtx.clearRect(0, 0, PLATE_W, PLATE_H)
+        if (moment && sheet) {
+          // pernas da pose parada; do quadril para cima, o quadro da folha (as últimas linhas dele esmaecem)
+          const cw = sheet.naturalWidth / LIVE_COLS, ch = LIVE_H[i]
+          const cut = LIVE_TOP[i] + ch - 15
+          plateCtx.drawImage(pose, 0, cut, PLATE_W, PLATE_H - cut, 0, cut, PLATE_W, PLATE_H - cut)
+          plateCtx.drawImage(sheet, (moment.frame % LIVE_COLS) * cw, Math.floor(moment.frame / LIVE_COLS) * ch, cw, ch, LIVE_LEFT[moment.sheet as 'live'], LIVE_TOP[i], cw, ch)
+        } else plateCtx.drawImage(pose, 0, 0, PLATE_W, PLATE_H)
+      }
+      const bent = alive?.draw(plate, key, W, H, {
+        ground: GROUND, metres: HEIGHT / PERSON, scale, tall: TALL[i] / GROWTH[i],
+        time: Math.max(0, (last - aliveSince) / 1000), amount: moment ? smooth(0, 1.4, (last - aliveSince) / 1000) : 0,
+      })
+      if (bent) ctx.drawImage(bent, 0, 0)
+      else ctx.drawImage(plate, dx, dy, dw, dh)
     }
 
     /** Anel de luz que sobe pelo corpo na virada de idade: embaixo dele já é a próxima fase. */
@@ -261,6 +317,24 @@ export default function ExperienceSection() {
       ctx.lineWidth = W * 0.007
       ctx.stroke()
       ctx.restore()
+    }
+
+    /** `from` pula o começo do gesto quando a página já está subindo. */
+    const pull = (from: number) => {
+      pulled = true
+      if (reduceMotion || restStage !== LAST || !gestures[LAST]) return 0
+      acting?.done?.()
+      acting = { gesture: PULL, start: performance.now() - from * 1000 }
+      return PULL.contact * 1000
+    }
+    const leaving = (e: Event) => { const { detail } = e as CustomEvent; detail.wait = pull(0); detail.travel = 1150 }
+    track.addEventListener('saindo', leaving)
+
+    touch.current = done => {
+      const gesture = stacked ? TOUCH_UP : TOUCH_SIDE
+      if (reduceMotion || restStage < 0 || !(stacked ? lives : gestures)[restStage]) { done(); return }
+      if (acting) return // um toque de cada vez
+      acting = { gesture, start: performance.now(), done }
     }
 
     const render = (now: number) => {
@@ -297,13 +371,27 @@ export default function ExperienceSection() {
       const stop = position === target && Math.abs(position - Math.round(position)) < 0.0005 ? Math.round(position) : -1
       if (stop !== restStage) {
         restStage = stop
-        restStart = now
-        if (stop >= 0) {
-          script = idleScript(!!COFFEE[stop], facing > 0)
+        restStart = aliveSince = now
+        if (acting?.done) acting.done()
+        acting = null
+        if (stop < 0) setOpen(false)
+        else {
+          script = idleScript(!!COFFEE[stop], true)
           const cup = COFFEE[stop]
           if (cup && !asked[stop]) { asked[stop] = true; load(cup).then(img => { coffees[stop] = img }, () => {}) }
         }
       }
+      // gesto em andamento: avisa quando a mão encosta e, no fim, volta ao descanso
+      if (acting) {
+        const t = (now - acting.start) / 1000
+        if (t >= acting.gesture.contact && acting.done) { acting.done(); acting.done = undefined }
+        if (t >= acting.gesture.length) { acting = null; restStart = now - script.calm * 1000 }
+      }
+      // saindo para a próxima seção (dedo, teclado): ele puxa a tela junto
+      const past = window.scrollY - (track.offsetTop + track.offsetHeight - h)
+      if (past > 6 && !pulled) pull(PULL.contact)
+      else if (past <= 0 && !acting) pulled = false
+
       const show = stop >= 0 && now - restStart > 220 ? stop : null
       if (show !== restShown) { restShown = show; setResting(show) }
 
@@ -313,6 +401,7 @@ export default function ExperienceSection() {
       const size = TALL[i] + (TALL[i + 1] - TALL[i]) * smooth(0, 1, growing)
       const W = canvas.width, H = canvas.height
       ctx.clearRect(0, 0, W, H)
+      ctx.imageSmoothingQuality = 'high'
       const paint = (k: number) => drawPerson(k, u, GROWTH[k] * (size / TALL[k]))
       if (growing <= 0 || reduceMotion) paint(reduceMotion ? Math.round(position) : i)
       else if (growing >= 1) paint(i + 1)
@@ -325,7 +414,7 @@ export default function ExperienceSection() {
         ctx.save(); ctx.beginPath(); ctx.rect(0, y, W, H - y); ctx.clip(); paint(i + 1); ctx.restore()
         ring(y, true, ink, force)
       }
-      canvas.style.transform = `translateX(-50%) scaleX(${facing})`
+      
 
       const x = position * segment
       worldRef.current.style.transform = `translate3d(${-x}px,0,0)`
@@ -347,6 +436,12 @@ export default function ExperienceSection() {
       })
 
       const next = Math.round(position)
+      if (next !== shown || handFor !== w + h) {
+        const hand = (stacked ? HAND_UP : HAND_SIDE)[next]
+        handFor = w + h
+        stage.style.setProperty('--hand-x', `${runnerX + hand[0] * unit}px`)
+        stage.style.setProperty('--hand-y', `${footY - hand[1] * unit}px`)
+      }
       if (next !== shown) { shown = next; setActive(next) }
       if (position > 0.03) setMoved(true)
       if (visible) frame = requestAnimationFrame(render)
@@ -363,7 +458,7 @@ export default function ExperienceSection() {
       if (visible && !was) { last = performance.now(); frame = requestAnimationFrame(render) }
     })
     seen.observe(track)
-    return () => { cancelAnimationFrame(frame); visible = false; resize.disconnect(); near.disconnect(); seen.disconnect() }
+    return () => { track.removeEventListener('saindo', leaving); cancelAnimationFrame(frame); visible = false; alive?.dispose(); resize.disconnect(); near.disconnect(); seen.disconnect() }
   }, [reduceMotion])
 
   // Ao soltar o dedo ou o mouse no meio do caminho, segue até a fase para onde estava indo.
@@ -442,7 +537,7 @@ export default function ExperienceSection() {
 
         <canvas ref={canvasRef} className="xp-runner" role="img" aria-label="Personagem que corre e cresce, de menino a adulto, conforme a página rola" />
 
-        <div className="xp-text">
+        <div className="xp-text" data-open={open || undefined}>
           <h2 className="xp-heading">Experiência Profissional</h2>
           <div className="xp-slot">
             <AnimatePresence mode="popLayout" initial={false}>
@@ -455,22 +550,35 @@ export default function ExperienceSection() {
                 <p className="xp-period">{milestone.period}</p>
                 <h3 className="xp-role">{milestone.role}</h3>
                 <p className="xp-company">{milestone.company}</p>
-                <p className="xp-summary">{milestone.summary}</p>
-                <ul className="xp-tags">
-                  {milestone.tags.map(tag => (
-                    <li key={tag.label}>
-                      {tag.project ? (
-                        <button onClick={() => openProject(tag.project!)} aria-label={`Ver o projeto ${tag.label}`}>
-                          {tag.label}<ChevronRight size={15} aria-hidden="true" />
-                        </button>
-                      ) : <span>{tag.label}</span>}
-                    </li>
-                  ))}
-                </ul>
+                <div className="xp-fold" data-shown={!open || undefined}>
+                  <div>
+                    <p className="xp-summary">{milestone.summary}</p>
+                    <ul className="xp-tags">
+                      {milestone.tags.map(tag => (
+                        <li key={tag.label}>
+                          {tag.project ? (
+                            <button onClick={() => openProject(tag.project!)} aria-label={`Ver o projeto ${tag.label}`}>
+                              {tag.label}<ChevronRight size={15} aria-hidden="true" />
+                            </button>
+                          ) : <span>{tag.label}</span>}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+                <div id="historia" className="xp-fold" data-shown={open || undefined} aria-hidden={!open}>
+                  <div><p className="xp-story">{milestone.story}</p></div>
+                </div>
               </motion.div>
             </AnimatePresence>
           </div>
         </div>
+
+        <button className="xp-more" data-on={resting !== null || undefined} tabIndex={resting === null ? -1 : 0} onClick={toggle} aria-expanded={open} aria-controls="historia">
+          <span key={tapped} className="xp-tap" aria-hidden="true" />
+          <i data-open={open || undefined} aria-hidden="true" />
+          <b>{open ? 'Fechar' : 'Ler mais'}</b>
+        </button>
 
         <nav className="xp-line" aria-label="Etapas da carreira">
           <span className="xp-line-track" aria-hidden="true"><span ref={fillRef} /></span>

@@ -1,5 +1,5 @@
 import sys,os; sys.path.insert(0,'.'); from alive import *
-TEST=len(sys.argv)>1; OUT='/home/claude/render/life'; os.makedirs(OUT,exist_ok=True)
+TEST=len(sys.argv)>1; OUT='/home/claude/render/life2'; os.makedirs(OUT,exist_ok=True)
 SM=lambda a,b,x:(lambda t:t*t*(3-2*t))(min(1,max(0,(x-a)/(b-a))))
 reset()
 run,(ra,rb)=load_run('m_run_neutral'); RL=rb-ra
@@ -14,8 +14,8 @@ def alive(t):
     head=lambda n: n in('Head',)
     p=rot(p,head,(0,0,1),4.5*math.sin(a+.6)); p=rot(p,head,(0,1,0),2.6*math.sin(a+2)); return p
 B=alive(0)
-def wave(f):
-    p=lerp(B,W(f),1,UP); w=SM(6,24,f); arm=lerp(p,I,.36*w,lambda k:k=='R UpperArm'); return rot(arm,lambda n:n=='Head',(0,1,0),-5*w)
+def wave(f,k=1):
+    p=lerp(B,W(f),k,UP); w=SM(6,24,f); arm=lerp(p,I,.36*w,lambda k:k=='R UpperArm'); return rot(arm,lambda n:n=='Head',(0,1,0),-5*w)
 HOLD=lerp(B,D(4),1,lambda k:k.startswith('R ') and UP(k))
 def behind(p):
     p=aim(p,'R UpperArm','R Forearm',(-.30,.62,-.80)); return aim(p,'R Forearm','R Hand',(.62,.50,-.55))
@@ -24,10 +24,9 @@ BH=behind(HOLD)
 hz=[(D(f)['R Hand'].translation.z,f) for f in range(0,340,5)]; top=max(hz)[1]; start=max(f for z,f in hz if f<top and z<1.13)
 def drink(v): return lerp(B,D(start+(top-start)*v),1,lambda k:(k.startswith('R ') or k in('Head','Neck')) and UP(k))
 J=[]  # nome, pose, sorriso, piscada, caneca, inteiro
-for i in range(8): J.append((f'v_{i:02d}',alive(i/8),1,0,0,0))
-J.append(('v_08',alive(0),1,1,0,0))
-for i in range(11): J.append((f't_{i:02d}',wave(4+i*2.4),1.15,0,0,0))
-for i in range(8): J.append((f't_{11+i:02d}',wave(30.4+i*3.2),1.2,0,0,0))
+J.append(('v_08',B,1,1,0,0))
+for i in range(16): J.append((f't_{i:02d}',wave(3+i*26/15,SM(0,1,(i+1)/6)),1+.2*SM(0,1,i/15),0,0,0))
+for i in range(12): J.append((f't_{16+i:02d}',wave(30.5+i*1.75),1.2,0,0,0))
 for i in range(6): J.append((f'c_{i:02d}',lerp(B,BH,SM(0,1,(i+1)/6),lambda k:k.startswith('R ') and UP(k)),1,0,0,0))
 for i in range(6): J.append((f'c_{6+i:02d}',lerp(BH,HOLD,SM(0,1,(i+1)/6),lambda k:k.startswith('R ') and UP(k)),1,0,1,0))
 for i in range(9): v=SM(0,1,(i+1)/9); J.append((f'c_{12+i:02d}',lerp(HOLD,drink(max(.001,v)),min(1,v*3),UP),1-.75*SM(.5,1,v),0.8 if i==8 else 0,1,0))
@@ -39,9 +38,9 @@ def mixrun(ph,w):
 T=[]
 for i in range(10): v=(i+1)/10; w=SM(.08,1,v); T.append((f's_{i:02d}',DD*(1-(1-v)**2),w))
 for i in range(9): v=(i+1)/10; w=1-SM(0,.95,v); T.append((f'a_{i:02d}',-DD*(1-v*v),w))
-T=[(n,mixrun(ph,w),w) for n,ph,w in T]
+T=[(n,mixrun(ph,w),w) for n,ph,w in T if n=='s_09']
 for o in list(bpy.data.objects): o.hide_render=True
-scene(700,750,12,ortho=2.0,cz=.94); s=bpy.context.scene; s.render.use_persistent_data=True; s.camera.location.x=-.10
+scene(900,964,16,ortho=2.0,cz=.94); s=bpy.context.scene; s.render.use_persistent_data=True; s.camera.location.x=-.10
 bpy.data.objects['sol'].rotation_euler=(math.radians(34),0,math.radians(24))
 s.render.border_min_x,s.render.border_max_x,s.render.border_min_y,s.render.border_max_y=.18,.90,.36,1
 cup,cl=mug(); C=[cast(i) for i in range(4)]
