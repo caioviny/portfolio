@@ -1,56 +1,55 @@
-export interface Experience {
-  company: string
-  position: string
+/** Etapas da corrida, em ordem cronológica. */
+export interface Milestone {
+  id: string
+  year: string
   period: string
-  location: string
-  description: string
-  responsibilities: string[]
-  color: string
+  role: string
+  company: string
+  summary: string
+  /** `project` leva ao projeto no carrossel */
+  tags: { label: string; project?: string }[]
 }
 
-export const experiences: Experience[] = [
+export const milestones: Milestone[] = [
   {
-    company: 'Metro Engenharia',
-    position: 'Desenvolvedor de Sistemas',
-    period: 'Ago 2026 - Atualmente',
-    location: 'Terceirizado na EMBASA · Setor de Geotecnologia — Camaçari, BA',
-    description: 'Atuo como desenvolvedor terceirizado no setor de Geotecnologia da EMBASA, desenvolvendo aplicações internas, automações e soluções geoespaciais voltadas à modernização dos processos.',
-    responsibilities: [
-      'Desenvolvimento de aplicações internas e automações com Power Apps, Power Automate e Power BI',
-      'Criação de soluções para gestão de demandas, controle de estoque e acompanhamento de operações',
-      'Desenvolvimento de ferramentas em Python para análise de dados geográficos e integração com PostgreSQL/PostGIS',
-      'Atuação com infraestrutura e publicação de soluções geoespaciais utilizando Lizmap e QFieldCloud',
-    ],
-    color: '#0066FF',
+    id: 'senai',
+    year: '2022',
+    period: '2022 a 2024',
+    role: 'Primeiros passos',
+    company: 'Técnico em Análise e Desenvolvimento de Sistemas, SENAI',
+    summary: 'O curso técnico, com o primeiro trabalho na área já no meio do caminho.',
+    tags: [{ label: 'Python' }, { label: 'Banco de dados' }, { label: 'Power BI' }],
   },
   {
-    company: 'Tubomills',
-    position: 'Desenvolvedor Full Stack',
-    period: 'Fev 2025 - Ago 2026',
-    location: 'Terceirizado na EMBASA — Camaçari, BA',
-    description: 'Atuei como Desenvolvedor Full Stack terceirizado na EMBASA, empresa referência em saneamento na Bahia, desenvolvendo soluções tecnológicas voltadas à modernização e à otimização dos processos internos.',
-    responsibilities: [
-      'Desenvolvimento do DSTOP, aplicativo de gestão de demandas da pitometria com SLA automatizado e alertas de prazo',
-      'Desenvolvimento do Tratágua, para controle dos produtos químicos usados no tratamento de água',
-      'Desenvolvimento do Stoke, para controle de entrada e saída de materiais do almoxarifado',
-      'Criação do DSTOP BI, painel no Power BI com o status e a evolução das demandas',
-      'Protótipos de interfaces no Figma e modelagem de dados em PostGIS',
-    ],
-    color: '#7C3AED',
+    id: 'mj',
+    year: '2023',
+    period: 'Mai 2023 a out 2024',
+    role: 'Desenvolvedor',
+    company: 'MJ Sistemas, Salvador',
+    summary: 'Regras de negócio, relatórios e suporte a sistemas de gestão em produção.',
+    tags: [{ label: 'MySQL' }, { label: 'SQL Server' }, { label: 'Dashboards' }],
   },
   {
-    company: 'MJ Sistemas',
-    position: 'Desenvolvedor',
-    period: 'Mai 2023 - Out 2024',
-    location: 'Sistemas de gestão empresarial — Salvador, BA',
-    description: 'Atuei em empresa especializada no desenvolvimento de sistemas para gestão empresarial, participando da criação de fluxos e regras de negócio, desenvolvimento de funcionalidades, suporte técnico aos clientes e manutenção de sistemas.',
-    responsibilities: [
-      'Desenvolvimento de funcionalidades, implementação de regras de negócio e suporte a sistemas em produção',
-      'Administração de bancos de dados MySQL e SQL Server',
-      'Criação de relatórios e dashboards para análise de dados',
-      'Automação de rotinas com scripts',
-      'Documentação técnica de sistemas e processos',
+    id: 'tubomills',
+    year: '2025',
+    period: 'Fev 2025 a ago 2026',
+    role: 'Desenvolvedor Full Stack',
+    company: 'Tubomills, na EMBASA',
+    summary: 'Quatro sistemas criados para a operação de saneamento.',
+    tags: [
+      { label: 'DSTOP', project: 'dstop' },
+      { label: 'Stoke', project: 'stoke' },
+      { label: 'Tratágua', project: 'tratagua' },
+      { label: 'DSTOP BI', project: 'dstopbi' },
     ],
-    color: '#00D084',
+  },
+  {
+    id: 'metro',
+    year: '2026',
+    period: 'Ago 2026 até hoje',
+    role: 'Desenvolvedor de Sistemas',
+    company: 'Metro Engenharia, na Geotecnologia da EMBASA',
+    summary: 'Automações, ferramentas em Python e mapas que chegam ao campo.',
+    tags: [{ label: 'SeePlace', project: 'seeplace' }, { label: 'Python' }, { label: 'PostGIS' }, { label: 'QFieldCloud' }],
   },
 ]

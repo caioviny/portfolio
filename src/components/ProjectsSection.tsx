@@ -125,6 +125,23 @@ export default function ProjectsSection() {
     return () => clearTimeout(timer)
   }, [scrollToProject])
 
+  // Outras seções podem pedir para abrir um projeto (as etiquetas da Experiência fazem isso).
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const index = projects.findIndex(p => p.id === (e as CustomEvent<string>).detail)
+      if (index < 0) return
+      scrollToProject(index)
+      const until = performance.now() + 3000
+      const wait = () => {
+        if (Math.abs(scrollYProgress.get() * LAST - index) < 0.01) setOpenId(projects[index].id)
+        else if (performance.now() < until) setTimeout(wait, 80)
+      }
+      setTimeout(wait, 300)
+    }
+    window.addEventListener('abrir-projeto', onOpen)
+    return () => window.removeEventListener('abrir-projeto', onOpen)
+  }, [scrollToProject, scrollYProgress])
+
   // No toque a rolagem é livre: quando para no meio do caminho, encaixa no projeto mais próximo.
   useEffect(() => {
     if (!window.matchMedia('(pointer: coarse)').matches) return

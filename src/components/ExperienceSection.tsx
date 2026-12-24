@@ -1,289 +1,282 @@
-import { useRef } from 'react'
-import {
-  motion, useScroll, useSpring, useMotionValue, useTransform, useMotionTemplate, useReducedMotion, type Variants,
-} from 'framer-motion'
-import { experiences, type Experience } from '../data/experiences'
-import Section from './Section'
-import CodeEyebrow from './CodeEyebrow'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
+import { ChevronRight } from 'lucide-react'
+import { milestones } from '../data/experiences'
+import './experience.css'
 
-const MONO = "'Fira Code', 'JetBrains Mono', Consolas, monospace"
+import run0 from '../assets/corrida/fase-0.webp'
+import run1 from '../assets/corrida/fase-1.webp'
+import run2 from '../assets/corrida/fase-2.webp'
+import run3 from '../assets/corrida/fase-3.webp'
+import still0 from '../assets/corrida/parado-0.webp'
+import still1 from '../assets/corrida/parado-1.webp'
+import still2 from '../assets/corrida/parado-2.webp'
+import still3 from '../assets/corrida/parado-3.webp'
+import scenery0 from '../assets/corrida/cenario-senai.webp'
+import scenery1 from '../assets/corrida/cenario-mj.webp'
+import scenery2 from '../assets/corrida/cenario-tubomills.webp'
+import scenery3 from '../assets/corrida/cenario-metro.webp'
 
-function withAlpha(hex: string, alpha: number) {
-  const n = parseInt(hex.slice(1), 16)
-  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`
+/** Folhas com os quadros da corrida (render em Blender) e a pose parada de cada fase. */
+const RUN = [run0, run1, run2, run3]
+const STILL = [still0, still1, still2, still3]
+const SCENERY = [scenery0, scenery1, scenery2, scenery3]
+const COLS = 6
+const FRAMES = 18
+/** Altura do adulto e linha do chão dentro de cada quadro, em fração da altura do quadro. */
+const PERSON = 0.885
+const GROUND = 0.968
+/** Metros percorridos em um ciclo da corrida, para o pé não escorregar no chão. */
+const STRIDE = 2.36
+const HEIGHT = 1.78
+/** O modelo do jovem é um adulto; aqui ele aparece um pouco menor. */
+const GROWTH = [1, 0.93, 0.98, 1]
+const LAST = milestones.length - 1
+const SKY = ['#F9DCC2', '#FBE8C3', '#DCE4FB', '#E0F0EC']
+const EARTH = ['#EBB48A', '#EBC67F', '#AEBDF0', '#9FCFC3']
+const INK = ['#8E3B1C', '#7C5208', '#3B36A8', '#0B5F57']
+
+const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v))
+const smooth = (a: number, b: number, v: number) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t) }
+const rgb = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16))
+const mix = (list: string[], p: number) => {
+  const i = Math.min(list.length - 2, Math.floor(p))
+  const a = rgb(list[i]), b = rgb(list[i + 1]), t = smooth(0.25, 0.75, p - i)
+  return `rgb(${a.map((v, k) => Math.round(v + (b[k] - v) * t)).join(' ')})`
 }
 
-// Sigla da empresa: "MJ Sistemas" → MJ, "Metro Engenharia" → ME, "Tubomills" → TU.
-const monogram = (company: string) => {
-  const words = company.split(/\s+/)
-  if (words[0].length <= 3) return words[0].toUpperCase()
-  return (words.length > 1 ? words[0][0] + words[1][0] : words[0].slice(0, 2)).toUpperCase()
-}
+const load = (src: string) => new Promise<HTMLImageElement>((ok, fail) => {
+  const img = new Image()
+  img.onload = () => img.decode().then(() => ok(img), () => ok(img))
+  img.onerror = fail
+  img.src = src
+})
 
-const slug = (text: string) =>
-  text.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '')
-
-const listVariants: Variants = {
-  hidden: {},
-  visible: { transition: { staggerChildren: 0.07, delayChildren: 0.35 } },
-}
-
-const itemVariants: Variants = {
-  hidden: { opacity: 0, x: -12 },
-  visible: { opacity: 1, x: 0, transition: { type: 'spring', stiffness: 260, damping: 22 } },
-}
-
-/** Card de experiência: entra girando em 3D e, no hover, inclina seguindo o mouse com borda e reflexo de luz. */
-function ExperienceCard({ exp, index }: { exp: Experience; index: number }) {
+export default function ExperienceSection() {
+  const trackRef = useRef<HTMLElement>(null)
+  const stageRef = useRef<HTMLDivElement>(null)
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const worldRef = useRef<HTMLDivElement>(null)
+  const yearsRef = useRef<HTMLDivElement>(null)
+  const groundRef = useRef<HTMLDivElement>(null)
+  const fillRef = useRef<HTMLSpanElement>(null)
+  const [active, setActive] = useState(0)
+  const [moved, setMoved] = useState(false)
   const reduceMotion = useReducedMotion()
-  const isCurrent = /atual/i.test(exp.period)
+  const milestone = milestones[active]
 
-  const pointerX = useMotionValue(0.5)
-  const pointerY = useMotionValue(0.5)
-  const hover = useMotionValue(0)
-  const x = useSpring(pointerX, { stiffness: 200, damping: 22, mass: 0.6 })
-  const y = useSpring(pointerY, { stiffness: 200, damping: 22, mass: 0.6 })
-  const h = useSpring(hover, { stiffness: 200, damping: 24 })
+  const scrollToStage = useCallback((i: number) => {
+    const track = trackRef.current
+    if (!track) return
+    window.scrollTo({ top: track.offsetTop + ((track.offsetHeight - window.innerHeight) * i) / LAST, behavior: 'smooth' })
+  }, [])
 
-  const rotateX = useTransform(y, [0, 1], [5, -5])
-  const rotateY = useTransform(x, [0, 1], [-7, 7])
-  const lift = useTransform(h, [0, 1], [0, -6])
-  const posX = useTransform(x, v => `${v * 100}%`)
-  const posY = useTransform(y, v => `${v * 100}%`)
-  const borderColor = useTransform(h, v => withAlpha(exp.color, 0.15 + v * 0.85))
-  const border = useMotionTemplate`radial-gradient(420px circle at ${posX} ${posY}, ${borderColor}, rgba(15, 23, 42, 0.07) 55%)`
-  const glare = useMotionTemplate`radial-gradient(520px circle at ${posX} ${posY}, ${withAlpha(exp.color, 0.07)}, transparent 60%)`
-  const shadowY = useTransform(h, [0, 1], [10, 30])
-  const shadowBlur = useTransform(h, [0, 1], [30, 60])
-  const shadowColor = useTransform(h, v => withAlpha(exp.color, 0.06 + v * 0.16))
-  const shadow = useMotionTemplate`0 ${shadowY}px ${shadowBlur}px -18px ${shadowColor}`
+  useEffect(() => {
+    const track = trackRef.current!, stage = stageRef.current!, canvas = canvasRef.current!
+    const ctx = canvas.getContext('2d')!
+    const runs: (HTMLImageElement | undefined)[] = []
+    const stills: (HTMLImageElement | undefined)[] = []
+    let requested = false
+    let frame = 0, last = 0, visible = false
+    let position = -1, phase = 0, running = 0, facing = 1, still = 0
+    let stacked = false
+    let w = 0, h = 0, unit = 1, segment = 1, shown = 0
 
-  const handleMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.pointerType !== 'mouse' || reduceMotion) return
-    const rect = e.currentTarget.getBoundingClientRect()
-    pointerX.set((e.clientX - rect.left) / rect.width)
-    pointerY.set((e.clientY - rect.top) / rect.height)
+    const request = async () => {
+      if (requested) return
+      requested = true
+      for (let i = 0; i <= LAST; i++) {
+        load(STILL[i]).then(img => { stills[i] = img }, () => {})
+        await load(RUN[i]).then(img => { runs[i] = img }, () => {})
+      }
+    }
+
+    const measure = () => {
+      w = stage.clientWidth
+      h = stage.clientHeight
+      const narrow = w < 900 && h > w
+      stacked = narrow
+      // pixels por metro: o adulto ocupa parte fixa da altura da tela
+      unit = (h * (narrow ? 0.40 : 0.66)) / HEIGHT
+      segment = Math.max(w * 1.25, unit * 7.5)
+      stage.style.setProperty('--unit', `${unit}px`)
+      stage.style.setProperty('--segment', `${segment}px`)
+      const frameH = (unit * HEIGHT) / PERSON
+      const dpr = Math.min(2, window.devicePixelRatio || 1)
+      const box = { h: frameH, w: (frameH * 840) / 900 }
+      canvas.style.width = `${box.w}px`
+      canvas.style.height = `${box.h}px`
+      canvas.width = Math.round(Math.min(840, box.w * dpr))
+      canvas.height = Math.round((canvas.width * 900) / 840)
+    }
+
+    const drawPerson = (i: number, alpha: number, scale: number) => {
+      const W = canvas.width, H = canvas.height
+      const dw = W * scale, dh = H * scale
+      const dx = (W - dw) / 2, dy = H * GROUND * (1 - scale)
+      const sheet = runs[i], pose = stills[i]
+      if (sheet && still < 1) {
+        const n = Math.floor((((phase % 1) + 1) % 1) * FRAMES) % FRAMES
+        const cw = sheet.naturalWidth / COLS, ch = sheet.naturalHeight / (FRAMES / COLS)
+        ctx.globalAlpha = alpha * (pose ? 1 - Math.max(0, still - 0.35) / 0.65 : 1)
+        ctx.drawImage(sheet, (n % COLS) * cw, Math.floor(n / COLS) * ch, cw, ch, dx, dy, dw, dh)
+      }
+      if (pose && (still > 0 || !sheet)) {
+        // respiração quase imperceptível
+        const breathe = reduceMotion ? 0 : Math.sin(last / 620) * 0.0022 * dh
+        ctx.globalAlpha = alpha * (sheet ? Math.min(1, still / 0.65) : 1)
+        ctx.drawImage(pose, dx, dy - breathe, dw, dh + breathe * 0.97)
+      }
+    }
+
+    const render = (now: number) => {
+      if (!worldRef.current) return
+      const dt = clamp((now - last) / 1000, 0.001, 0.05)
+      last = now
+      const room = track.offsetHeight - h
+      const target = clamp((window.scrollY - track.offsetTop) / room) * LAST
+      const before = position < 0 ? target : position
+      position = position < 0 || reduceMotion ? target : before + (target - before) * (1 - Math.exp(-dt * 7))
+      if (Math.abs(target - position) < 0.0004) position = target
+      position = clamp(position, 0, LAST)
+
+      const metres = ((position - before) * segment) / unit
+      const speed = Math.abs(metres) / dt
+      // rolagem muito rápida não vira borrão: a passada tem um ritmo máximo
+      phase += Math.min(Math.abs(metres) / STRIDE, dt * 2.3)
+      running += ((speed > 0.12 ? 1 : 0) - running) * (1 - Math.exp(-dt * (speed > 0.12 ? 22 : 7)))
+      still = reduceMotion ? 1 : clamp((0.55 - running) / 0.55)
+      if (speed > 0.3) facing = metres < 0 ? -1 : 1
+      else if (still === 1) facing = 1
+
+      const i = Math.min(LAST - 1, Math.floor(position))
+      const t = smooth(0.42, 0.58, position - i)
+      ctx.clearRect(0, 0, canvas.width, canvas.height)
+      // durante a virada o menino estica até a altura do próximo
+      const tall = [1.36, 1.66, 1.74, 1.78]
+      const size = tall[i] + (tall[i + 1] - tall[i]) * t
+      if (t < 1) drawPerson(i, t < 0.5 ? 1 : 1 - (t - 0.5) * 2, GROWTH[i] * (size / tall[i]))
+      if (t > 0) drawPerson(i + 1, t > 0.5 ? 1 : t * 2, GROWTH[i + 1] * (size / tall[i + 1]))
+      ctx.globalAlpha = 1
+      canvas.style.transform = `translateX(-50%) scaleX(${facing})`
+
+      const x = position * segment
+      worldRef.current!.style.transform = `translate3d(${-x}px,0,0)`
+      // no computador o texto fica à esquerda: o cenário some antes de passar por trás dele
+      if (!stacked) {
+        Array.from(worldRef.current!.children).forEach((el, k) => {
+          const img = el as HTMLImageElement
+          const middle = k * segment - x + img.offsetWidth * 0.46
+          img.style.opacity = String(smooth(-w * 0.27, -w * 0.08, middle))
+        })
+      }
+      yearsRef.current!.style.transform = `translate3d(${-x * 0.62}px,0,0)`
+      groundRef.current!.style.setProperty('--shift', `${-x}px`)
+      stage.style.setProperty('--sky', mix(SKY, Math.min(position, LAST - 0.0001)))
+      stage.style.setProperty('--earth', mix(EARTH, Math.min(position, LAST - 0.0001)))
+      stage.style.setProperty('--ink', mix(INK, Math.min(position, LAST - 0.0001)))
+      fillRef.current!.style.transform = `scaleX(${position / LAST})`
+
+      const next = Math.round(position)
+      if (next !== shown) { shown = next; setActive(next) }
+      if (position > 0.03) setMoved(true)
+      if (visible) frame = requestAnimationFrame(render)
+    }
+
+    measure()
+    const resize = new ResizeObserver(measure)
+    resize.observe(stage)
+    const near = new IntersectionObserver(([e]) => { if (e.isIntersecting) { request(); near.disconnect() } }, { rootMargin: '150% 0px' })
+    near.observe(track)
+    const seen = new IntersectionObserver(([e]) => {
+      const was = visible
+      visible = e.isIntersecting
+      if (visible && !was) { last = performance.now(); frame = requestAnimationFrame(render) }
+    })
+    seen.observe(track)
+    return () => { cancelAnimationFrame(frame); visible = false; resize.disconnect(); near.disconnect(); seen.disconnect() }
+  }, [reduceMotion])
+
+  /* Arrastar o cenário também faz correr. */
+  const drag = useRef<{ x: number; id: number } | null>(null)
+  const onPointerDown = (e: React.PointerEvent) => {
+    if ((e.target as HTMLElement).closest('button, a') || e.button !== 0) return
+    drag.current = { x: e.clientX, id: e.pointerId }
+    e.currentTarget.setPointerCapture(e.pointerId)
   }
-  const handleLeave = () => {
-    pointerX.set(0.5)
-    pointerY.set(0.5)
-    hover.set(0)
+  const onPointerMove = (e: React.PointerEvent) => {
+    if (!drag.current || drag.current.id !== e.pointerId) return
+    const dx = drag.current.x - e.clientX
+    drag.current.x = e.clientX
+    window.scrollBy({ top: dx * 1.6, behavior: 'instant' })
   }
+  const endDrag = () => { drag.current = null }
 
   return (
-    <div className="exp-item">
-      {/* Marcador na linha do tempo */}
-      <div className="exp-node" style={{ borderColor: exp.color }}>
-        {isCurrent && (
-          <motion.span
-            className="exp-node-pulse"
-            style={{ background: exp.color }}
-            animate={{ scale: [1, 2.6], opacity: [0.5, 0] }}
-            transition={{ duration: 1.8, repeat: Infinity, ease: 'easeOut' }}
-          />
-        )}
-      </div>
-
-      {/* Entrada em 3D: o card gira para a frente ao aparecer */}
-      <motion.div
-        style={{ perspective: 1400 }}
-        initial={{ opacity: 0, x: -50, rotateY: -16 }}
-        whileInView={{ opacity: 1, x: 0, rotateY: 0 }}
-        viewport={{ once: true, margin: '-80px' }}
-        transition={{ type: 'spring', stiffness: 90, damping: 18, delay: index * 0.08 }}
+    <section id="experiencia" ref={trackRef} className="xp-track" style={{ height: `${LAST * 150 + 100}vh` }} aria-label="Experiência profissional">
+      <div
+        ref={stageRef}
+        className="xp-stage"
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
       >
-        <motion.div
-          onPointerMove={handleMove}
-          onPointerEnter={() => hover.set(1)}
-          onPointerLeave={handleLeave}
-          style={{
-            rotateX: reduceMotion ? 0 : rotateX,
-            rotateY: reduceMotion ? 0 : rotateY,
-            y: lift,
-            transformStyle: 'preserve-3d',
-            padding: 1,
-            borderRadius: 18,
-            background: border,
-            boxShadow: shadow,
-          }}
-        >
-          <div className="exp-card">
-            <motion.div className="exp-glare" style={{ background: glare, opacity: h }} />
+        <div ref={yearsRef} className="xp-years" aria-hidden="true">
+          {milestones.map((m, i) => <span key={m.id} style={{ '--i': i } as React.CSSProperties}>{m.year}</span>)}
+        </div>
 
-            {/* Barra no estilo editor de código */}
-            <div className="exp-bar">
-              <span className="exp-dots"><i /><i /><i /></span>
-              <span className="exp-file" style={{ fontFamily: MONO }}>~/experiencia/{slug(exp.company)}.md</span>
-              <span
-                className="exp-period"
-                style={isCurrent
-                  ? { background: exp.color, color: '#fff', borderColor: exp.color, boxShadow: `0 6px 18px ${withAlpha(exp.color, 0.35)}` }
-                  : { background: withAlpha(exp.color, 0.08), color: exp.color, borderColor: withAlpha(exp.color, 0.25) }}
-              >
-                {isCurrent && <span className="exp-live" />}
-                {exp.period}
-              </span>
-            </div>
+        <div ref={groundRef} className="xp-ground" aria-hidden="true"><div /></div>
 
-            <div className="exp-body">
-              <div className="exp-head" style={{ transform: 'translateZ(36px)' }}>
-                <span className="exp-monogram" style={{ color: exp.color, background: withAlpha(exp.color, 0.1), borderColor: withAlpha(exp.color, 0.25) }}>
-                  {monogram(exp.company)}
-                </span>
-                <div style={{ minWidth: 0 }}>
-                  <h3>{exp.position}</h3>
-                  <div className="exp-company">
-                    <strong style={{ color: exp.color }}>{exp.company}</strong>
-                    <span className="exp-sep">•</span>
-                    <span>{exp.location}</span>
-                  </div>
-                </div>
-              </div>
-
-              <p className="exp-desc" style={{ transform: 'translateZ(20px)' }}>{exp.description}</p>
-
-              <motion.ul
-                className="exp-list"
-                variants={listVariants}
-                initial="hidden"
-                whileInView="visible"
-                viewport={{ once: true, margin: '-60px' }}
-                style={{ transform: 'translateZ(26px)' }}
-              >
-                {exp.responsibilities.map(item => (
-                  <motion.li
-                    key={item}
-                    variants={itemVariants}
-                    whileHover={{ x: 6 }}
-                    style={{ '--exp-color': exp.color } as React.CSSProperties}
-                  >
-                    <span className="exp-arrow" style={{ fontFamily: MONO, color: exp.color }}>›</span>
-                    {item}
-                  </motion.li>
-                ))}
-              </motion.ul>
-            </div>
-          </div>
-        </motion.div>
-      </motion.div>
-    </div>
-  )
-}
-
-function ExperienceSection() {
-  const listRef = useRef<HTMLDivElement>(null)
-  // A linha do tempo se preenche conforme a seção é rolada.
-  const { scrollYProgress } = useScroll({ target: listRef, offset: ['start 75%', 'end 55%'] })
-  const progress = useSpring(scrollYProgress, { stiffness: 120, damping: 24 })
-
-  return (
-    // Forçamos relative e overflow hidden na Section para a onda gigante não vazar da tela
-    <Section id="experiencia" className="bg-white" style={{ position: 'relative', overflow: 'hidden' }}>
-
-      <style>{`
-        .wave-background-container {
-          position: absolute;
-          top: 50%;
-          left: 50%;
-          transform: translate(-50%, -50%);
-          width: 100%;
-          min-width: 1400px;
-          height: 400px;
-          z-index: 0;
-          pointer-events: none;
-          opacity: 0.7;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-        }
-        .animated-wave-line { animation: wavePulse 8s ease-in-out infinite alternate; }
-        .animated-wave-line-delayed { animation: wavePulse 12s ease-in-out infinite alternate-reverse; }
-        @keyframes wavePulse {
-          0% { transform: scaleY(0.9) translateY(-10px) rotate(-1deg); }
-          100% { transform: scaleY(1.1) translateY(15px) rotate(1deg); }
-        }
-
-        /* Linha do tempo */
-        .exp-timeline { position: relative; max-width: 900px; margin: 0 auto; display: flex; flex-direction: column; gap: 2.25rem; padding-left: 44px; }
-        .exp-line { position: absolute; left: 15px; top: 8px; bottom: 8px; width: 2px; border-radius: 2px; background: #E5E7EB; overflow: hidden; }
-        .exp-line-fill { position: absolute; inset: 0; transform-origin: top; background: linear-gradient(180deg, #0066FF, #7C3AED 55%, #00D084); }
-        .exp-item { position: relative; }
-        .exp-node { position: absolute; left: -36px; top: 26px; width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 3px solid; z-index: 1; }
-        .exp-node-pulse { position: absolute; inset: -3px; border-radius: 50%; }
-
-        /* Card */
-        .exp-card { position: relative; border-radius: 17px; background: #fff; overflow: hidden; transform-style: preserve-3d; }
-        .exp-glare { position: absolute; inset: 0; pointer-events: none; }
-        .exp-bar { position: relative; display: flex; align-items: center; gap: 0.75rem; padding: 0.7rem 1.25rem; border-bottom: 1px solid #F1F2F4; background: #FAFBFC; }
-        .exp-dots { display: inline-flex; gap: 6px; flex-shrink: 0; }
-        .exp-dots i { width: 10px; height: 10px; border-radius: 50%; background: #FF5F57; }
-        .exp-dots i:nth-child(2) { background: #FEBC2E; }
-        .exp-dots i:nth-child(3) { background: #28C840; }
-        .exp-file { font-size: 0.78rem; color: #9CA3AF; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-        .exp-period { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; font-family: Inter, sans-serif; font-weight: 600; font-size: 0.78rem; padding: 0.3rem 0.8rem; border-radius: 999px; border: 1px solid; white-space: nowrap; }
-        .exp-live { width: 7px; height: 7px; border-radius: 50%; background: #fff; animation: expBlink 1.4s ease-in-out infinite; }
-        @keyframes expBlink { 50% { opacity: 0.3; } }
-
-        .exp-body { position: relative; padding: 1.5rem 1.75rem 1.75rem; transform-style: preserve-3d; }
-        .exp-head { display: flex; gap: 1rem; align-items: center; margin-bottom: 1rem; }
-        .exp-monogram { flex-shrink: 0; width: 46px; height: 46px; border-radius: 12px; border: 1px solid; display: inline-flex; align-items: center; justify-content: center; font-family: Poppins, sans-serif; font-weight: 700; font-size: 1rem; letter-spacing: -0.02em; }
-        .exp-head h3 { font-family: Poppins, sans-serif; font-weight: 700; font-size: 1.2rem; color: #1A1A1A; line-height: 1.3; }
-        .exp-company { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; margin-top: 2px; font-family: Inter, sans-serif; font-size: 0.875rem; color: #6B7280; }
-        .exp-company strong { font-family: Poppins, sans-serif; font-weight: 600; font-size: 0.95rem; }
-        .exp-sep { color: #D1D5DB; }
-        .exp-desc { font-family: Inter, sans-serif; font-size: 0.95rem; color: #4B5563; line-height: 1.7; margin-bottom: 1.1rem; }
-        .exp-list { list-style: none; display: grid; gap: 0.15rem; }
-        .exp-list li { display: flex; gap: 0.6rem; align-items: flex-start; padding: 0.35rem 0.5rem; margin-left: -0.5rem; border-radius: 8px; font-family: Inter, sans-serif; font-size: 0.9rem; color: #374151; line-height: 1.55; transition: background 0.2s, color 0.2s; cursor: default; }
-        .exp-list li:hover { background: color-mix(in srgb, var(--exp-color) 7%, transparent); color: #111827; }
-        .exp-arrow { font-weight: 700; flex-shrink: 0; transition: transform 0.2s; }
-        .exp-list li:hover .exp-arrow { transform: translateX(3px); }
-
-        @media (max-width: 640px) {
-          .exp-timeline { padding-left: 28px; gap: 1.75rem; }
-          .exp-line { left: 7px; }
-          .exp-node { left: -28px; width: 14px; height: 14px; }
-          .exp-bar { padding: 0.6rem 1rem; }
-          .exp-file { display: none; }
-          .exp-body { padding: 1.25rem 1.1rem 1.4rem; }
-          .exp-monogram { width: 40px; height: 40px; font-size: 0.9rem; }
-          .exp-head h3 { font-size: 1.08rem; }
-        }
-      `}</style>
-
-      {/* BACKGROUND: ONDAS BRILHANTES EM GRADIENTE MUDANDO DE FORMA */}
-      <div className="wave-background-container">
-        <svg viewBox="0 0 1440 320" width="100%" height="100%" preserveAspectRatio="none" style={{ filter: 'drop-shadow(0 0 15px rgba(0, 102, 255, 0.15))' }}>
-          <defs>
-            <linearGradient id="wave-glow-grad" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor="rgba(0, 102, 255, 0.0)" />
-              <stop offset="30%" stopColor="rgba(0, 102, 255, 0.12)" />
-              <stop offset="50%" stopColor="rgba(138, 43, 226, 0.18)" />
-              <stop offset="70%" stopColor="rgba(0, 102, 255, 0.12)" />
-              <stop offset="100%" stopColor="rgba(0, 102, 255, 0.0)" />
-            </linearGradient>
-          </defs>
-          <path className="animated-wave-line" fill="none" stroke="url(#wave-glow-grad)" strokeWidth="3" d="M0,96 C288,160 576,32 864,192 C1152,352 1320,160 1440,128" />
-          <path className="animated-wave-line-delayed" fill="none" stroke="url(#wave-glow-grad)" strokeWidth="1.5" d="M0,192 C360,64 540,288 900,128 C1260,32 1380,192 1440,224" />
-        </svg>
-      </div>
-
-      <div style={{ maxWidth: 1200, margin: '0 auto', padding: '0 1.5rem', paddingBottom: '5rem', position: 'relative', zIndex: 1 }}>
-        <div style={{ marginTop: '3rem' }}><CodeEyebrow command="git log --experiencia" /></div>
-        <h2 className="section-title">Experiência Profissional</h2>
-        <div className="section-title-underline" />
-        <p className="section-subtitle">Minha trajetória profissional e aprendizados</p>
-
-        <div ref={listRef} className="exp-timeline">
-          <div className="exp-line">
-            <motion.div className="exp-line-fill" style={{ scaleY: progress }} />
-          </div>
-          {experiences.map((exp, i) => (
-            <ExperienceCard key={exp.company} exp={exp} index={i} />
+        <div ref={worldRef} className="xp-world" aria-hidden="true">
+          {SCENERY.map((src, i) => (
+            <img key={src} src={src} alt="" loading="lazy" draggable={false} data-id={milestones[i].id} style={{ '--i': i } as React.CSSProperties} />
           ))}
         </div>
+
+        <canvas ref={canvasRef} className="xp-runner" role="img" aria-label="Personagem que corre e cresce, de menino a adulto, conforme a página rola" />
+
+        <div className="xp-text">
+          <h2 className="xp-heading">Experiência Profissional</h2>
+          <div className="xp-slot">
+            <AnimatePresence mode="popLayout" initial={false}>
+              <motion.div
+                key={milestone.id}
+                initial={reduceMotion ? { opacity: 0 } : { opacity: 0, x: 70 }}
+                animate={{ opacity: 1, x: 0, transition: { type: 'spring', stiffness: 170, damping: 24 } }}
+                exit={reduceMotion ? { opacity: 0 } : { opacity: 0, x: -90, transition: { duration: 0.2 } }}
+              >
+                <p className="xp-period">{milestone.period}</p>
+                <h3 className="xp-role">{milestone.role}</h3>
+                <p className="xp-company">{milestone.company}</p>
+                <p className="xp-summary">{milestone.summary}</p>
+                <ul className="xp-tags">
+                  {milestone.tags.map(tag => (
+                    <li key={tag.label}>
+                      {tag.project ? (
+                        <button onClick={() => window.dispatchEvent(new CustomEvent('abrir-projeto', { detail: tag.project }))} aria-label={`Ver o projeto ${tag.label}`}>
+                          {tag.label}<ChevronRight size={15} aria-hidden="true" />
+                        </button>
+                      ) : <span>{tag.label}</span>}
+                    </li>
+                  ))}
+                </ul>
+              </motion.div>
+            </AnimatePresence>
+          </div>
+        </div>
+
+        <nav className="xp-line" aria-label="Etapas da carreira">
+          <span className="xp-line-track" aria-hidden="true"><span ref={fillRef} /></span>
+          {milestones.map((m, i) => (
+            <button key={m.id} onClick={() => scrollToStage(i)} aria-current={i === active ? 'step' : undefined} aria-label={`${m.year}: ${m.role}, ${m.company}`}>
+              <i aria-hidden="true" />{m.year}
+            </button>
+          ))}
+        </nav>
+
+        <p className="xp-hint" data-hidden={moved || undefined}>Role ou arraste para correr</p>
       </div>
-    </Section>
+    </section>
   )
 }
-
-export default ExperienceSection
