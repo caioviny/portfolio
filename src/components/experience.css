@@ -23,10 +23,9 @@
 .xp-scenery img { display: block; max-width: none; height: calc(var(--unit) * var(--tall, 1.6)); pointer-events: none; }
 .xp-scenery[data-id='mj'] { --tall: 1.4; }
 .xp-scenery[data-id='tubomills'] { --tall: 1.5; }
-/* Escada: os projetos empilhados; cada bloco abre o projeto */
-.xp-scenery[data-id='metro'] { --tall: 1.9; bottom: calc(var(--unit) * -0.08); transform: translateX(calc(var(--unit) * 0.13)); }
-.xp-scenery button { position: absolute; padding: 0; border: 0; border-radius: 9% / 14%; background: transparent; cursor: pointer; transition: background 0.15s; }
-.xp-scenery button:hover { background: rgb(255 255 255 / 0.2); }
+
+/* Caminho em construção, desenhado em lib/path.ts */
+.xp-path { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 
 /* Piso 3D, desenhado em lib/ground.ts */
 .xp-ground { position: absolute; left: 0; width: 100%; pointer-events: none; }
@@ -91,7 +90,6 @@
 @media (max-width: 899px) and (orientation: portrait) {
   .xp-scenery { --tall: 1.3; }
   .xp-scenery[data-id='mj'], .xp-scenery[data-id='tubomills'] { --tall: 1.25; }
-  .xp-scenery[data-id='metro'] { --tall: 1.36; bottom: calc(var(--unit) * -0.055); transform: translateX(calc(var(--unit) * 0.14)); }
   .xp-text { left: 20px; right: 20px; width: auto; top: 78px; }
   .xp-text::before { inset: -10px -10px -8px; transform-origin: 20% 100%; }
   .xp-heading { margin-bottom: 0.7rem; transition: margin 0.3s; }

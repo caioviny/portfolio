@@ -3,6 +3,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { ChevronRight } from 'lucide-react'
 import { milestones } from '../data/experiences'
 import { Ground, type Rgb } from '../lib/ground'
+import { Path } from '../lib/path'
 import { Alive } from '../lib/alive'
 import { gestureAt, idleAt, idleScript, PULL, TOUCH_SIDE, TOUCH_UP, type Gesture } from '../lib/idle'
 import './experience.css'
@@ -22,7 +23,6 @@ import still3 from '../assets/corrida/parado-3.webp'
 import scenery0 from '../assets/corrida/cenario-senai.webp'
 import scenery1 from '../assets/corrida/cenario-mj.webp'
 import scenery2 from '../assets/corrida/cenario-tubomills.webp'
-import scenery3 from '../assets/corrida/cenario-escada.webp'
 import live0 from '../assets/corrida/vida-0.webp'
 import live1 from '../assets/corrida/vida-1.webp'
 import live2 from '../assets/corrida/vida-2.webp'
@@ -38,7 +38,7 @@ import coffee3 from '../assets/corrida/cafe-3.webp'
 const RUN = [run0, run1, run2, run3]
 const MOVE = [move0, move1, move2, move3]
 const STILL = [still0, still1, still2, still3]
-const SCENERY = [scenery0, scenery1, scenery2, scenery3]
+const SCENERY = [scenery0, scenery1, scenery2]
 /** Parado: respira, pisca e dá tchau; o adulto também toma café. O menino não toma. */
 const LIVE = [live0, live1, live2, live3]
 const extra = import.meta.glob<string>('../assets/corrida/{gestos,volta}-*.webp', { eager: true, query: '?url', import: 'default' })
@@ -57,17 +57,6 @@ const HAND_SIDE = [[-0.66, 1.17], [-0.8, 1.39], [-0.84, 1.47], [-0.86, 1.5]]
 const HAND_UP = [[-0.21, 1.325], [-0.22, 1.67], [-0.23, 1.75], [-0.24, 1.785]]
 /** Centro do corpo dentro do quadro. */
 const BODY = 0.53
-/** Lugar de cada projeto na imagem da escada, em % (esquerda, topo, largura, altura). */
-const STEPS: [string, string, number, number, number, number][] = [
-  ['plugins-qgis', 'Plugins QGIS', 7.3, 76.7, 23, 17.7],
-  ['jwear', 'JWEAR', 31.7, 77.2, 23.6, 17.9],
-  ['neo-finance', 'Neo Finance', 56.7, 77.6, 24.3, 18.2],
-  ['dstop', 'DSTOP', 7.3, 59.1, 23, 17.5],
-  ['stoke', 'Stoke', 31.7, 59.4, 23.6, 17.7],
-  ['dstopbi', 'DSTOP BI', 56.7, 59.6, 24.3, 18],
-  ['tratagua', 'Tratágua', 31.6, 41.5, 23.7, 17.5],
-  ['seeplace', 'SeePlace', 56.7, 41.5, 24.3, 17.8],
-]
 const openProject = (id: string) => window.dispatchEvent(new CustomEvent('abrir-projeto', { detail: id }))
 const RUN_COLS = 6, RUN_ROWS = 3, RUN_FRAMES = 18
 /** Folha de transição: 9 quadros de arrancada e 10 de freada (o último é a pose parada). */
@@ -122,6 +111,7 @@ export default function ExperienceSection() {
   const worldRef = useRef<HTMLDivElement>(null)
   const yearsRef = useRef<HTMLDivElement>(null)
   const groundRef = useRef<HTMLCanvasElement>(null)
+  const pathRef = useRef<HTMLCanvasElement>(null)
   const fillRef = useRef<HTMLSpanElement>(null)
   const [active, setActive] = useState(0)
   const [moved, setMoved] = useState(false)
@@ -169,6 +159,18 @@ export default function ExperienceSection() {
     const floor = groundRef.current!
     const floorCtx = floor.getContext('2d')!
     const ground = new Ground()
+    const trail = pathRef.current!
+    const trailCtx = trail.getContext('2d')!
+    const path = new Path()
+    let pathShown = false
+    let pointer: { x: number; y: number } | null = null
+    const hover = (e: PointerEvent) => {
+      const box = stage.getBoundingClientRect()
+      pointer = e.pointerType === 'mouse' || e.buttons ? { x: e.clientX - box.left, y: e.clientY - box.top } : null
+    }
+    const unhover = () => { pointer = null }
+    stage.addEventListener('pointermove', hover)
+    stage.addEventListener('pointerleave', unhover)
     const alive = reduceMotion ? null : Alive.create()
     const plate = document.createElement('canvas')
     plate.width = PLATE_W
@@ -243,6 +245,8 @@ export default function ExperienceSection() {
       floor.style.height = `${h - floorTop}px`
       floor.width = Math.round(w * floorScale)
       floor.height = Math.round((h - floorTop) * floorScale)
+      trail.width = Math.round(w * floorScale)
+      trail.height = Math.round(h * floorScale)
     }
 
     /** Quadro exato para `u` metros percorridos dentro do trecho, no sentido em que se corre. */
@@ -435,6 +439,17 @@ export default function ExperienceSection() {
         x: position * LEG, now: now / 1000, dt, sky, earth, ink, still: !!reduceMotion,
       })
 
+      // o caminho em construção começa a se montar quando ele se aproxima da última fase
+      const built = clamp((position - (LAST - 0.5)) / 0.46)
+      if (built > 0) {
+        trailCtx.setTransform(floorScale, 0, 0, floorScale, 0, 0)
+        path.draw(trailCtx, {
+          width: w, height: h, originX: runnerX + (LAST - position) * segment, footY, unit, size: stacked ? 0.7 : 1,
+          built, now: now / 1000, dt, sky, pointer, still: !!reduceMotion,
+        })
+      } else if (pathShown) trailCtx.clearRect(0, 0, w, h)
+      pathShown = built > 0
+
       const next = Math.round(position)
       if (next !== shown || handFor !== w + h) {
         const hand = (stacked ? HAND_UP : HAND_SIDE)[next]
@@ -458,7 +473,7 @@ export default function ExperienceSection() {
       if (visible && !was) { last = performance.now(); frame = requestAnimationFrame(render) }
     })
     seen.observe(track)
-    return () => { track.removeEventListener('saindo', leaving); cancelAnimationFrame(frame); visible = false; alive?.dispose(); resize.disconnect(); near.disconnect(); seen.disconnect() }
+    return () => { stage.removeEventListener('pointermove', hover); stage.removeEventListener('pointerleave', unhover); track.removeEventListener('saindo', leaving); cancelAnimationFrame(frame); visible = false; alive?.dispose(); resize.disconnect(); near.disconnect(); seen.disconnect() }
   }, [reduceMotion])
 
   // Ao soltar o dedo ou o mouse no meio do caminho, segue até a fase para onde estava indo.
@@ -528,12 +543,11 @@ export default function ExperienceSection() {
           {SCENERY.map((src, i) => (
             <div key={src} className="xp-scenery" data-id={milestones[i].id} style={{ '--i': i } as React.CSSProperties}>
               <img src={src} alt="" loading="lazy" draggable={false} aria-hidden="true" />
-              {i === LAST && STEPS.map(([id, name, x, y, sw, sh]) => (
-                <button key={id} tabIndex={resting === LAST ? 0 : -1} aria-label={`Ver o projeto ${name}`} onClick={() => openProject(id)} style={{ left: `${x}%`, top: `${y}%`, width: `${sw}%`, height: `${sh}%` }} />
-              ))}
             </div>
           ))}
         </div>
+
+        <canvas ref={pathRef} className="xp-path" aria-hidden="true" />
 
         <canvas ref={canvasRef} className="xp-runner" role="img" aria-label="Personagem que corre e cresce, de menino a adulto, conforme a página rola" />
 
