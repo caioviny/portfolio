@@ -40,19 +40,20 @@ function useSectionSnap() {
           const steps = Number(el.dataset.snapSteps ?? 0)
           if (steps > 1) {
             const step = (el.offsetHeight - vh) / (steps - 1)
-            return Array.from({ length: steps }, (_, i) => ({ start: clamp(top + step * i), end: clamp(top + step * i) }))
+            const travel = Number(el.dataset.snapDuration ?? 0) // tempo entre etapas, quando a seção define um
+            return Array.from({ length: steps }, (_, i) => ({ start: clamp(top + step * i), end: clamp(top + step * i), el, travel }))
           }
           const start = clamp(top)
-          return [{ start, end: Math.max(start, clamp(top + el.offsetHeight - vh)) }]
+          return [{ start, end: Math.max(start, clamp(top + el.offsetHeight - vh)), el, travel: 0 }]
         })
         .filter((p, i, all) => i === 0 || p.start > all[i - 1].start + 1)
     }
 
-    const animateTo = (target: number) => {
+    const animateTo = (target: number, travel = 0) => {
       const from = window.scrollY
       const distance = target - from
       if (Math.abs(distance) < 2) return
-      const duration = Math.min(DURATION_MAX, Math.max(DURATION_MIN, Math.abs(distance) * 0.6))
+      const duration = travel || Math.min(DURATION_MAX, Math.max(DURATION_MIN, Math.abs(distance) * 0.6))
       const startTime = performance.now()
       animating = true
 
@@ -100,12 +101,12 @@ function useSectionSnap() {
         const next = points[current + 1]
         if (!next) return
         e.preventDefault()
-        animateTo(next.start)
+        animateTo(next.start, next.el === section.el ? next.travel : 0)
       } else {
         if (y + delta >= section.start) return
         e.preventDefault()
         const previous = points[current - 1]
-        animateTo(previous ? previous.end : 0)
+        animateTo(previous ? previous.end : 0, previous && previous.el === section.el ? previous.travel : 0)
       }
     }
 

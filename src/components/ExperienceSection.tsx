@@ -197,6 +197,38 @@ export default function ExperienceSection() {
     return () => { cancelAnimationFrame(frame); visible = false; resize.disconnect(); near.disconnect(); seen.disconnect() }
   }, [reduceMotion])
 
+  // Ao soltar o dedo ou o mouse no meio do caminho, segue até a fase para onde estava indo.
+  const settle = useRef<() => void>(() => {})
+  useEffect(() => {
+    let timer = 0, touching = false, from = 0
+    const where = () => {
+      const track = trackRef.current!
+      return ((window.scrollY - track.offsetTop) / (track.offsetHeight - window.innerHeight)) * LAST
+    }
+    const go = () => {
+      const p = where()
+      if (touching || p <= 0 || p >= LAST || Math.abs(p - Math.round(p)) < 0.01) { from = Math.round(clamp(p, 0, LAST)); return }
+      const next = p > from + 0.12 ? Math.ceil(p) : p < from - 0.12 ? Math.floor(p) : from
+      scrollToStage(next)
+    }
+    const later = () => { clearTimeout(timer); timer = window.setTimeout(go, 130) }
+    settle.current = later
+    if (!window.matchMedia('(pointer: coarse)').matches) return () => clearTimeout(timer)
+    const down = () => { touching = true; from = Math.round(clamp(where(), 0, LAST)) }
+    const up = () => { touching = false; later() }
+    window.addEventListener('scroll', later, { passive: true })
+    window.addEventListener('touchstart', down, { passive: true })
+    window.addEventListener('touchend', up, { passive: true })
+    window.addEventListener('touchcancel', up, { passive: true })
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('scroll', later)
+      window.removeEventListener('touchstart', down)
+      window.removeEventListener('touchend', up)
+      window.removeEventListener('touchcancel', up)
+    }
+  }, [scrollToStage])
+
   /* Arrastar o cenário também faz correr. */
   const drag = useRef<{ x: number; id: number } | null>(null)
   const onPointerDown = (e: React.PointerEvent) => {
@@ -210,10 +242,10 @@ export default function ExperienceSection() {
     drag.current.x = e.clientX
     window.scrollBy({ top: dx * 1.6, behavior: 'instant' })
   }
-  const endDrag = () => { drag.current = null }
+  const endDrag = () => { if (drag.current) settle.current(); drag.current = null }
 
   return (
-    <section id="experiencia" ref={trackRef} className="xp-track" style={{ height: `${LAST * 150 + 100}vh` }} aria-label="Experiência profissional">
+    <section id="experiencia" ref={trackRef} className="xp-track" data-snap-steps={milestones.length} data-snap-duration={1500} style={{ height: `${LAST * 100 + 100}vh` }} aria-label="Experiência profissional">
       <div
         ref={stageRef}
         className="xp-stage"
