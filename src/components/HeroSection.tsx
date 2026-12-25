@@ -79,7 +79,7 @@ export default function HeroSection() {
       const desk = tall ? free + reach * scale : h - (ART.height - ART.desk) * scale
       const top = desk - ART.desk * scale
       const hair = top + ART.hair * scale
-      const dpr = Math.min(2, window.devicePixelRatio || 1)
+      const dpr = Math.min(w < 900 ? 3 : 2, window.devicePixelRatio || 1)
 
       canvas.width = Math.round(w * dpr)
       canvas.height = Math.round(h * dpr)

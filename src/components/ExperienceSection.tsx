@@ -233,7 +233,7 @@ export default function ExperienceSection() {
       stage.style.setProperty('--floor', `${h - footY}px`)
       stage.style.setProperty('--runner', `${runnerX}px`)
       const frameH = (unit * HEIGHT) / PERSON
-      const dpr = Math.min(2, window.devicePixelRatio || 1)
+      const dpr = window.devicePixelRatio || 1
       const box = { h: frameH, w: (frameH * 840) / 900 }
       // cada ponto do desenho cai exatamente em um ponto da tela: nada é reamostrado pelo navegador
       canvas.width = 2 * Math.round(Math.min(1200, box.w * dpr) / 2)
