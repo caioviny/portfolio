@@ -33,8 +33,8 @@ import coffee2 from '../assets/corrida/cafe-2.webp'
 import coffee3 from '../assets/corrida/cafe-3.webp'
 
 /**
- * Quadros renderizados em Blender. A corrida é toda guiada pela distância percorrida:
- * parado → arrancada (1 m) → ciclos de corrida → freada (1 m) → parado. Nada é misturado por transparência.
+ * Quadros renderizados em Blender. A caminhada é toda guiada pela distância percorrida:
+ * parado → saída → ciclos do passo → parada → parado. Nada é misturado por transparência.
  */
 const RUN = [run0, run1, run2, run3]
 const MOVE = [move0, move1, move2, move3]
@@ -44,7 +44,7 @@ const SCENERY = [scenery0, scenery1, scenery2]
 const LIVE = [live0, live1, live2, live3]
 const extra = import.meta.glob<string>('../assets/corrida/{gestos,volta}-*.webp', { eager: true, query: '?url', import: 'default' })
 const GESTURE = milestones.map((_, i) => extra[`../assets/corrida/gestos-${i}.webp`])
-/** Freada (9) e arrancada (9) correndo de volta, para a esquerda. */
+/** Saída e parada andando de volta, para a esquerda. */
 const BACK = milestones.map((_, i) => extra[`../assets/corrida/volta-${i}.webp`])
 const COFFEE = [undefined, coffee1, coffee2, coffee3]
 /** Quadros parados têm resolução maior; as folhas trazem só do quadril para cima, a partir de (x, topo da fase). */
@@ -53,7 +53,7 @@ const LIVE_COLS = 6
 const LIVE_LEFT = { live: 145, coffee: 145, gesture: 40 }
 const LIVE_TOP = [180, 0, 0, 0]
 const LIVE_H = [511, 614, 614, 614]
-/** Onde a mão encosta na legenda, em metros a partir de quem corre: ao lado (computador) e no alto (celular). */
+/** Onde a mão encosta na legenda, em metros a partir de quem anda: ao lado (computador) e no alto (celular). */
 const HAND_SIDE = [[-0.66, 1.17], [-0.8, 1.39], [-0.84, 1.47], [-0.86, 1.5]]
 const HAND_UP = [[-0.21, 1.325], [-0.22, 1.67], [-0.23, 1.75], [-0.24, 1.785]]
 /** Cabeça parada de cada fase: x e altura do centro, e raio do cabelo, em metros. */
@@ -61,20 +61,27 @@ const CROWN = [[0.05, 1.34, 0.085], [0.06, 1.7, 0.1], [0.06, 1.7, 0.1], [0.06, 1
 /** Centro do corpo dentro do quadro. */
 const BODY = 0.53
 const openProject = (id: string) => window.dispatchEvent(new CustomEvent('abrir-projeto', { detail: id }))
-const RUN_COLS = 6, RUN_ROWS = 3, RUN_FRAMES = 18
-/** Folha de transição: 9 quadros de arrancada e 10 de freada (o último é a pose parada). */
-const MOVE_COLS = 5, MOVE_ROWS = 4, START_FRAMES = 9, STOP_FRAMES = 10
+const RUN_COLS = 7, RUN_ROWS = 4, RUN_FRAMES = 28
+/** Folha de transição: 10 quadros de saída e 10 de parada (o 11º é a pose parada). */
+const MOVE_COLS = 7, MOVE_ROWS = 3, START_FRAMES = 10, STOP_FRAMES = 11
+/** As folhas do passo trazem só esta faixa da largura do quadro. */
+const SLICE = { from: 0.1786, size: 0.6857 }
 /** Altura do adulto e linha do chão dentro de cada quadro, em fração da altura do quadro. */
 const PERSON = 0.885
 const GROUND = 0.968
 const HEIGHT = 1.78
-/** Metros de um ciclo da corrida; entre duas fases cabem exatamente dois ciclos, a arrancada e a freada. */
-const STRIDE = 2.36
-const RAMP = 1
+/** Metros de um ciclo (dois passos); entre duas fases cabem exatamente dois ciclos, a saída e a parada. */
+const STRIDE = 1.327
+const RAMP = 0.72
 const LEG = 2 * RAMP + 2 * STRIDE
+/** Tempo de uma fase à outra, e o passo mais apressado que ele dá, em metros por segundo. */
+const STAGE_MS = 3600
+const HURRY = 2.3
+/** Quanto se rola de uma fase à outra, em % da altura da janela. */
+const STEP_VH = 150
 /** Momento do ciclo em que cada pé toca o chão, e quanto ele cai à frente do corpo. */
-const LANDINGS = [{ at: 0.42, z: -0.05 }, { at: 0.92, z: 0.05 }]
-const REACH = 0.2
+const LANDINGS = [{ at: 0.135, z: -0.06 }, { at: 0.635, z: 0.06 }]
+const REACH = 0.33
 /** O modelo do jovem é um adulto; aqui ele aparece um pouco menor. */
 const GROWTH = [1, 0.93, 0.98, 1]
 const TALL = [1.36, 1.66, 1.74, 1.78]
@@ -91,7 +98,7 @@ const mix = (list: string[], p: number): Rgb => {
   const a = rgb(list[i]), b = rgb(list[i + 1]), t = smooth(0.25, 0.75, p - i)
   return a.map((v, k) => Math.round(v + (b[k] - v) * t)) as Rgb
 }
-/** Acelera, corre em ritmo constante e freia. */
+/** Acelera, anda em ritmo constante e para. */
 const pace = (t: number, ramp = 0.23) => {
   const v = 1 / (1 - ramp)
   if (t < ramp) return (v * t * t) / (2 * ramp)
@@ -118,10 +125,10 @@ export default function ExperienceSection() {
   const fillRef = useRef<HTMLSpanElement>(null)
   const [active, setActive] = useState(0)
   const [moved, setMoved] = useState(false)
-  /** Fase em que ele está parado; correndo, fica nulo. */
+  /** Fase em que ele está parado; andando, fica nulo. */
   const [resting, setResting] = useState<number | null>(null)
   const reduceMotion = useReducedMotion()
-  /** Legenda completa aberta; fecha sozinha quando ele volta a correr. */
+  /** Legenda completa aberta; fecha sozinha quando ele volta a andar. */
   const [open, setOpen] = useState(false)
   const [tapped, setTapped] = useState(0)
   const touch = useRef<(done: () => void) => void>(done => done())
@@ -134,24 +141,25 @@ export default function ExperienceSection() {
     const track = trackRef.current
     if (!track) return
     cancelAnimationFrame(travel.current)
+    travel.current = 0
     const from = window.scrollY
     const step = (track.offsetHeight - window.innerHeight) / LAST
     const distance = track.offsetTop + step * i - from
     const stages = Math.abs(distance) / step
     if (reduceMotion || stages < 0.004) { window.scrollTo({ top: from + distance, behavior: 'instant' }); return }
-    const duration = Math.min(3400, Math.max(450, stages * 1750))
+    const duration = Math.min(2.2 * STAGE_MS, Math.max(600, stages * STAGE_MS))
     const begin = performance.now()
     const tick = (now: number) => {
       const t = clamp((now - begin) / duration)
       window.scrollTo({ top: from + distance * pace(t), behavior: 'instant' })
-      if (t < 1) travel.current = requestAnimationFrame(tick)
+      travel.current = t < 1 ? requestAnimationFrame(tick) : 0
     }
     travel.current = requestAnimationFrame(tick)
   }, [reduceMotion])
 
   // Qualquer gesto da pessoa assume o controle na hora.
   useEffect(() => {
-    const stop = () => cancelAnimationFrame(travel.current)
+    const stop = () => { cancelAnimationFrame(travel.current); travel.current = 0 }
     const events = ['wheel', 'touchstart', 'keydown'] as const
     events.forEach(e => window.addEventListener(e, stop, { passive: true }))
     return () => { stop(); events.forEach(e => window.removeEventListener(e, stop)) }
@@ -209,7 +217,7 @@ export default function ExperienceSection() {
           load(RUN[i]).then(img => { runs[i] = img }, () => {}),
         ])
       }
-      // a vida parada vem depois: correr primeiro
+      // a vida parada vem depois: andar primeiro
       for (let i = 0; i <= LAST; i++) {
         await Promise.all([
           load(LIVE[i]).then(img => { lives[i] = img }, () => {}),
@@ -253,25 +261,25 @@ export default function ExperienceSection() {
       trail.height = Math.round(h * floorScale)
     }
 
-    /** Quadro exato para `u` metros percorridos dentro do trecho, no sentido em que se corre. */
+    /** Quadro exato para `u` metros percorridos dentro do trecho, no sentido em que se anda. */
     const drawPerson = (i: number, u: number, scale: number) => {
       const W = canvas.width, H = canvas.height
       const dw = W * scale, dh = H * scale
       const dx = (W - dw) / 2, dy = H * GROUND * (1 - scale)
-      // a corrida de volta é a mesma, espelhada em torno do corpo
+      // o passo de volta é o mesmo, espelhado em torno do corpo
       const cell = (img: HTMLImageElement | undefined, n: number, cols: number, rows: number, mirror = facing < 0) => {
         if (!img) return false
         ctx.save()
         if (mirror) { ctx.translate(2 * (dx + BODY * dw), 0); ctx.scale(-1, 1) }
         const cw = img.naturalWidth / cols, ch = img.naturalHeight / rows
-        ctx.drawImage(img, (n % cols) * cw, Math.floor(n / cols) * ch, cw, ch, dx, dy, dw, dh)
+        ctx.drawImage(img, (n % cols) * cw, Math.floor(n / cols) * ch, cw, ch, dx + SLICE.from * dw, dy, SLICE.size * dw, dh)
         ctx.restore()
         return true
       }
       if (!reduceMotion) {
         if (u > 0 && u < RAMP) {
           const n = Math.round(Math.sqrt(u / RAMP) * (START_FRAMES + 1)) - 1
-          if (n >= 0 && n < START_FRAMES && facing < 0 && cell(backs[i], 9 + n, MOVE_COLS, MOVE_ROWS, false)) return
+          if (n >= 0 && n < START_FRAMES && facing < 0 && cell(backs[i], n, MOVE_COLS, MOVE_ROWS, false)) return
           if (n >= 0 && n < START_FRAMES && cell(moves[i], n, MOVE_COLS, MOVE_ROWS)) return
           if (n >= START_FRAMES && cell(runs[i], 0, RUN_COLS, RUN_ROWS)) return
         } else if (u >= RAMP && u < LEG - RAMP) {
@@ -280,7 +288,7 @@ export default function ExperienceSection() {
         } else if (u >= LEG - RAMP && u < LEG) {
           const n = Math.round((1 - Math.sqrt((LEG - u) / RAMP)) * STOP_FRAMES) - 1
           if (n < 0 && cell(runs[i], 0, RUN_COLS, RUN_ROWS)) return
-          if (n >= 0 && n < STOP_FRAMES - 1 && facing < 0 && cell(backs[i], n, MOVE_COLS, MOVE_ROWS, false)) return
+          if (n >= 0 && n < STOP_FRAMES - 1 && facing < 0 && cell(backs[i], START_FRAMES + n, MOVE_COLS, MOVE_ROWS, false)) return
           if (n >= 0 && n < STOP_FRAMES - 1 && cell(moves[i], START_FRAMES + n, MOVE_COLS, MOVE_ROWS)) return
         }
       }
@@ -350,10 +358,12 @@ export default function ExperienceSection() {
       const dt = clamp((now - last) / 1000, 0.001, 0.05)
       last = now
       const target = clamp((window.scrollY - track.offsetTop) / (track.offsetHeight - h)) * LAST
-      // salto pelo menu ou pela barra de rolagem: ele já aparece na fase certa, sem correr até lá
-      const jumped = position < 0 || Math.abs(target - position) > 0.6
+      // salto pelo menu ou pela barra de rolagem: ele já aparece na fase certa, sem andar até lá
+      const jumped = position < 0 || Math.abs(target - position) > 1.6
       const before = jumped ? target : position
-      position = jumped || reduceMotion ? target : before + (target - before) * (1 - Math.exp(-dt * 16))
+      // segue a rolagem com calma: por mais rápido que se role, ele continua andando, nunca corre
+      const most = (HURRY * dt) / LEG
+      position = jumped || reduceMotion ? target : before + clamp((target - before) * (1 - Math.exp(-dt * 7)), -most, most)
       if (Math.abs(target - position) < 0.0012) position = target
       position = clamp(position, 0, LAST)
 
@@ -371,7 +381,7 @@ export default function ExperienceSection() {
         const a = along(before), b = along(position)
         for (const foot of LANDINGS) {
           if (Math.floor(b - foot.at) > Math.floor(a - foot.at) && b > -0.3) {
-            const slow = Math.min(1, 0.55 + Math.abs(metres) / dt / 8)
+            const slow = Math.min(0.75, 0.4 + Math.abs(metres) / dt / 8)
             ground.step(position * LEG + facing * REACH, foot.z, now / 1000, slow, facing)
           }
         }
@@ -433,7 +443,7 @@ export default function ExperienceSection() {
         const img = el as HTMLElement
         img.style.opacity = stacked ? '1' : String(smooth(-w * 0.27, -w * 0.08, k * segment - x + img.offsetWidth * 0.46))
       })
-      yearsRef.current!.style.transform = `translate3d(${-x * 0.62}px,0,0)`
+      yearsRef.current!.style.transform = `translate3d(${-x * 0.9}px,0,0)`
       track.style.backgroundColor = `rgb(${sky.join(' ')})`
       stage.style.setProperty('--sky', `rgb(${sky.join(' ')})`)
       stage.style.setProperty('--earth', `rgb(${earth.join(' ')})`)
@@ -492,6 +502,7 @@ export default function ExperienceSection() {
       return ((window.scrollY - track.offsetTop) / (track.offsetHeight - window.innerHeight)) * LAST
     }
     const go = () => {
+      if (travel.current) return // já está indo para uma fase
       const p = where()
       if (touching || p <= 0 || p >= LAST || Math.abs(p - Math.round(p)) < 0.01) { from = Math.round(clamp(p, 0, LAST)); return }
       const next = p > from + 0.12 ? Math.ceil(p) : p < from - 0.12 ? Math.floor(p) : from
@@ -515,7 +526,7 @@ export default function ExperienceSection() {
     }
   }, [scrollToStage])
 
-  /* Arrastar o cenário também faz correr. */
+  /* Arrastar o cenário também faz andar. */
   const drag = useRef<{ x: number; id: number } | null>(null)
   const onPointerDown = (e: React.PointerEvent) => {
     if ((e.target as HTMLElement).closest('button, a') || e.button !== 0) return
@@ -531,7 +542,7 @@ export default function ExperienceSection() {
   const endDrag = () => { if (drag.current) settle.current(); drag.current = null }
 
   return (
-    <section id="experiencia" ref={trackRef} className="xp-track" data-snap-steps={milestones.length} data-snap-duration={1750} style={{ height: `${LAST * 100 + 100}vh` }} aria-label="Experiência profissional">
+    <section id="experiencia" ref={trackRef} className="xp-track" data-snap-steps={milestones.length} data-snap-duration={STAGE_MS} style={{ height: `${LAST * STEP_VH + 100}vh` }} aria-label="Experiência profissional">
       <div
         ref={stageRef}
         className="xp-stage"
@@ -556,7 +567,7 @@ export default function ExperienceSection() {
 
         <canvas ref={pathRef} className="xp-path" aria-hidden="true" />
 
-        <canvas ref={canvasRef} className="xp-runner" role="img" aria-label="Personagem que corre e cresce, de menino a adulto, conforme a página rola" />
+        <canvas ref={canvasRef} className="xp-runner" role="img" aria-label="Caio caminhando e crescendo, de adolescente a adulto, conforme a página rola" />
 
         <div className="xp-text" data-open={open || undefined}>
           <h2 className="xp-heading">Experiência Profissional</h2>
@@ -610,7 +621,7 @@ export default function ExperienceSection() {
           ))}
         </nav>
 
-        <p className="xp-hint" data-hidden={moved || undefined}>Role ou arraste para correr</p>
+        <p className="xp-hint" data-hidden={moved || undefined}>Role ou arraste para caminhar</p>
       </div>
     </section>
   )

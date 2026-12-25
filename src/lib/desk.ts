@@ -1,20 +1,25 @@
 /**
- * Caio à mesa: uma imagem nítida que respira e balança de leve, com uma folha de quadros só para as mãos
- * digitando e as pálpebras fechando em três passos para piscar. Tudo composto na placa de vídeo.
+ * Caio à mesa: uma imagem nítida que respira e balança de leve, com as mãos em camadas próprias, que andam pelo
+ * teclado, e as pálpebras fechando em três passos para piscar. Tudo composto na placa de vídeo.
  */
-import { Typist } from './typing'
+import { Typist, type Pose } from './typing'
+import { MouseHand } from './mouse'
 
 export const ART = { width: 2400, height: 1350, hair: 308, desk: 1066 }
 // Recortes dentro da arte, em pixels: x, y, largura, altura.
 const BOARD = [940, 1060, 480, 216] // teclado e mãos em descanso, com 2,5 vezes mais pontos que o resto da arte
-const LEFT = [1224, 1072, 176, 140] // mão esquerda dele (à direita de quem vê)
-const RIGHT = [996, 1072, 176, 140]
+const LEFT = [1224, 1062, 184, 150] // mão esquerda dele (à direita de quem vê)
+const RIGHT = [988, 1062, 184, 150]
+const FRONT = [872, 872, 680, 404] // onde os antebraços se mexem: o fundo sem eles e o recorte das mangas
+/** Cotovelo e punho de cada braço: do cotovelo, parado, ao punho, que acompanha a mão. */
+const LEFT_ARM = [1479.2, 1034.3, 1344.4, 1133]
+const RIGHT_ARM = [923.8, 1038.2, 1056.2, 1136.6]
 const EYES = [1032, 405, 336, 180]
 const MOUTH = [1032, 445, 336, 200]
 /** Olhar: 7 direções na horizontal (graus) por 4 na vertical, já renderizadas; entre uma e outra, mistura as vizinhas. */
 const LOOK = [1092, 446, 220, 68]
 const YAW = 15, UP = 6, DOWN = 14
-const TILES = [8, 5]
+const TILES = [8, 6]
 
 /**
  * Ações que ele faz de tempos em tempos. Cada uma tem uma folha de quadros (só do que se mexe) e uma máscara
@@ -27,7 +32,8 @@ const beat = (frames: number[], ms: number) => frames.map((frame): [number, numb
 
 export const PLAY = {
   wave: [...beat(range(0, 7), 62), ...beat([...range(8, 15), ...range(14, 8), ...range(9, 15), ...range(14, 8)], 58), ...beat(range(7, 0), 66)],
-  mouse: [...beat(range(0, 5), 80), ...beat([...range(6, 15), ...range(6, 15)], 105), [5, 420] as [number, number], ...beat(range(5, 0), 80)],
+  /** No mouse quem escolhe os quadros é lib/mouse.ts. */
+  mouse: [] as [number, number][],
   coffee: [...beat(range(0, 8), 78), [8, 160] as [number, number], ...beat(range(9, 18), 76), ...beat(range(19, 23), 110), [23, 900] as [number, number], ...beat(range(22, 19), 110), ...beat(range(18, 8), 76), [8, 140] as [number, number], ...beat(range(7, 0), 78)],
   tap: [...beat(range(0, 6), 46), [7, 150] as [number, number], ...beat(range(6, 0), 58)],
   think: [...beat(range(0, 9), 88), ...beat([...range(10, 17), ...range(16, 10), ...range(11, 17)], 150), ...beat(range(9, 0), 84)],
@@ -38,7 +44,7 @@ const vec4 = (r: number[]) => `vec4(${r.map(n => n.toFixed(1)).join(', ')})`
 const FRAGMENT = `
 precision highp float;
 varying vec2 v;
-uniform sampler2D plate, board, eyes, action, gate, mouth, look, left, right;
+uniform sampler2D plate, board, eyes, action, gate, mouth, look, left, right, bare, sleeves;
 uniform vec2 gaze, sway;
 uniform vec3 crown;
 uniform vec2 mood;
@@ -46,12 +52,16 @@ uniform vec4 box, cell;
 uniform float acting;
 uniform vec4 view;
 uniform vec2 texel;
-uniform vec2 keys, grain;
-uniform float time, lid, fade, fine;
+uniform vec2 grain;
+uniform vec3 leftHand, rightHand; // quadro da folha e deslocamento
+uniform float time, lid, fade, fine, layers;
 const vec2 ART = vec2(${ART.width}.0, ${ART.height}.0);
 const vec4 B = ${vec4(BOARD)};
 const vec4 HL = ${vec4(LEFT)};
 const vec4 HR = ${vec4(RIGHT)};
+const vec4 FR = ${vec4(FRONT)};
+const vec4 AL = ${vec4(LEFT_ARM)};
+const vec4 AR = ${vec4(RIGHT_ARM)};
 const vec2 T = vec2(${TILES[0]}.0, ${TILES[1]}.0);
 const vec4 E = ${vec4(EYES)};
 const vec4 M = ${vec4(MOUTH)};
@@ -94,23 +104,36 @@ vec4 crisp(sampler2D from, vec2 p, vec2 size) {
   o = clamp(o, 0.0, 1.0);
   return vec4(min(o.rgb, o.a), o.a);
 }
-/** Quadro de uma das mãos: a folha só traz o que muda em relação ao descanso. */
-vec4 stroke(sampler2D from, float n, vec2 at) {
-  return texture2D(from, (vec2(mod(n, T.x), floor(n / T.x)) + clamp(at, 0.003, 0.997)) / T);
+bool inside(vec2 k) { return k.x > 0.0 && k.y > 0.0 && k.x < 1.0 && k.y < 1.0; }
+/** A imagem parada, com o teclado e as mãos em descanso mais nítidos. */
+vec4 still0(vec2 p) {
+  vec4 c = crisp(plate, p / ART, ART);
+  vec2 k = (p - B.xy) / B.zw;
+  if (inside(k)) { vec4 l = texture2D(board, k); c = c * (1.0 - l.a) + l; }
+  return c;
+}
+/** Braço em camadas: a manga estica do cotovelo ao punho, e a mão (com a sombra dela) entra por cima. */
+vec4 arm(vec4 c, vec2 p, vec4 bones, vec3 hand, vec4 box, sampler2D sheet) {
+  vec2 axis = bones.zw - bones.xy;
+  vec2 q = p - hand.yz * smoothstep(0.0, 1.0, dot(p - bones.xy, axis) / dot(axis, axis));
+  float m = texture2D(sleeves, (q - FR.xy) / FR.zw).r;
+  if (m > 0.004 && (q.x > 1200.0) == (bones.x > 1200.0)) c = c * (1.0 - m) + still0(q) * m;
+  vec2 k = (p - hand.yz - box.xy) / box.zw;
+  if (inside(k)) {
+    vec4 l = texture2D(sheet, (vec2(mod(hand.x, T.x), floor(hand.x / T.x)) + clamp(k, 0.003, 0.997)) / T);
+    c = c * (1.0 - l.a) + l;
+  }
+  return c;
 }
 
 vec4 still(vec2 p) {
-  vec4 c = crisp(plate, p / ART, ART);
-  vec2 k = (p - B.xy) / B.zw;
-  if (k.x > 0.0 && k.y > 0.0 && k.x < 1.0 && k.y < 1.0) {
-    vec4 l = texture2D(board, k);
-    c = c * (1.0 - l.a) + l;
-    k = (p - HL.xy) / HL.zw;
-    if (keys.x > -0.5 && k.x > 0.0 && k.y > 0.0 && k.x < 1.0 && k.y < 1.0) { l = stroke(left, keys.x, k); c = c * (1.0 - l.a) + l; }
-    k = (p - HR.xy) / HR.zw;
-    if (keys.y > -0.5 && k.x > 0.0 && k.y > 0.0 && k.x < 1.0 && k.y < 1.0) { l = stroke(right, keys.y, k); c = c * (1.0 - l.a) + l; }
-    return c;
+  vec2 k = (p - FR.xy) / FR.zw;
+  if (layers > 0.5 && inside(k)) {
+    vec4 l = texture2D(bare, k);
+    return arm(arm(l, p, AR, rightHand, HR, right), p, AL, leftHand, HL, left);
   }
+  vec4 c = still0(p);
+  if (p.y > B.y) return c;
   vec2 m = (p - M.xy) / M.zw;
   if (mood.y > 0.004 && m.x > 0.0 && m.y > 0.0 && m.x < 1.0 && m.y < 1.0) {
     vec4 l = texture2D(mouth, vec2(m.x, (mood.x + m.y) / 4.0)) * mood.y;
@@ -194,10 +217,11 @@ function moodAt(time: number) {
 const GLANCES: [number, number, number][] = [
   [0, 0, 2.6], [1, -13, 1], [0, 0, 1.9], [13, -8, 1.2], [0, 0, 2.3], [-4, -12, 0.8], [-13, -8, 1], [0, 0, 2.8], [5, 4, 0.7], [0, 0, 1.5], [2, -13, 1.1],
 ]
-const GLANCES_LENGTH = GLANCES.reduce((sum, [, , s]) => sum + s, 0)
-function glanceAt(time: number) {
-  let at = time % GLANCES_LENGTH
-  const [yaw, pitch] = GLANCES.find(([, , s]) => (at -= s) < 0) ?? GLANCES[0]
+/** Usando o mouse, os olhos ficam na tela ao lado e voltam de vez em quando. */
+const SCREEN: typeof GLANCES = [[14, -7, 2.2], [11, -10, 0.9], [15, -5, 1.6], [0, 0, 1.2], [14, -9, 1.9], [4, -13, 0.7]]
+function glanceAt(time: number, list = GLANCES) {
+  let at = time % list.reduce((sum, [, , s]) => sum + s, 0)
+  const [yaw, pitch] = list.find(([, , s]) => (at -= s) < 0) ?? list[0]
   // o olho nunca fica totalmente parado: pequenos ajustes a cada meio segundo, mais ou menos
   const step = Math.floor(time * 1.7)
   return [yaw + 1.1 * Math.sin(step * 12.9), pitch + 0.7 * Math.sin(step * 7.3)]
@@ -211,7 +235,7 @@ interface Run { play: Action['play']; since: number; speed: number; cue: number;
 
 export async function createDesk(
   canvas: HTMLCanvasElement,
-  sources: { plate: string; board: string; left: string; right: string; eyes: string; mouth: string; look: string; head: number[] },
+  sources: { plate: string; board: string; left: string; right: string; bare: string; sleeves: string; eyes: string; mouth: string; look: string; head: number[] },
   cancelled = () => false,
 ) {
   const [plate, board, eyes, mouth, look] = await Promise.all([sources.plate, sources.board, sources.eyes, sources.mouth, sources.look].map(load))
@@ -228,6 +252,7 @@ export async function createDesk(
       },
       // Sem placa de vídeo fica só a imagem parada.
       perform: (_action: Action, _start: Promise<unknown>) => new Promise<void>(() => {}),
+      browse: (_action: Action, _start: Promise<unknown>) => new Promise<void>(() => {}),
       prepare: (_action: Action) => {},
       tap: (_action: Action, onTouch: () => void) => onTouch(),
     }
@@ -238,7 +263,7 @@ export async function createDesk(
   // Ação carregada na placa de vídeo (uma por vez, para não pesar no celular) e o quadro atual dela.
   let staged: Media | null = null
   let frame = -1
-  // Os quadros das mãos chegam depois da primeira imagem; até lá elas descansam no teclado.
+  // As camadas das mãos (duas folhas, fundo e mangas) chegam depois da primeira imagem; até lá elas descansam no teclado.
   let hands: HTMLImageElement[] = []
 
   const upload = (unit: number, image: HTMLImageElement) => {
@@ -265,8 +290,8 @@ export async function createDesk(
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
     gl.enableVertexAttribArray(0)
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
-    for (const name of ['view', 'texel', 'time', 'lid', 'keys', 'grain', 'fine', 'fade', 'box', 'cell', 'acting', 'mood', 'gaze', 'sway', 'crown']) uniforms[name] = gl.getUniformLocation(program, name)
-    ;['plate', 'board', 'eyes', 'action', 'gate', 'mouth', 'look', 'left', 'right'].forEach((name, unit) => {
+    for (const name of ['view', 'texel', 'time', 'lid', 'leftHand', 'rightHand', 'layers', 'grain', 'fine', 'fade', 'box', 'cell', 'acting', 'mood', 'gaze', 'sway', 'crown']) uniforms[name] = gl.getUniformLocation(program, name)
+    ;['plate', 'board', 'eyes', 'action', 'gate', 'mouth', 'look', 'left', 'right', 'bare', 'sleeves'].forEach((name, unit) => {
       textures[unit] = gl.createTexture()!
       gl.uniform1i(gl.getUniformLocation(program, name), unit)
     })
@@ -277,7 +302,7 @@ export async function createDesk(
     if (staged) { upload(3, staged.sheet); upload(4, staged.gate) }
   }
   setup()
-  Promise.all([sources.left, sources.right].map(load)).then(images => {
+  Promise.all([sources.left, sources.right, sources.bare, sources.sleeves].map(load)).then(images => {
     if (cancelled()) return
     hands = images
     hands.forEach((image, i) => upload(7 + i, image))
@@ -300,11 +325,14 @@ export async function createDesk(
 
   // Quem sorteia as teclas: descansa antes e durante uma ação e recomeça quando ela devolve as mãos.
   const typist = new Typist()
-  let keys: [number, number] = [-1, -1]
+  const mouse = new MouseHand()
+  let poses: Pose[] = []
   let clock = 0
   let run: Run | null = null
-  /** Próxima ação da rotina, já na placa, esperando as mãos voltarem ao descanso. */
-  let next: { media: Media; begin: () => void } | null = null
+  /** Usando o mouse: até `solo` a outra mão digita; depois descansa, e em `end` ele volta ao teclado. */
+  let errand: { solo: number; end: number; done: () => void } | null = null
+  /** Próxima ação da rotina, já na placa, esperando as mãos voltarem ao descanso (para o mouse, só a esquerda). */
+  let next: { media: Media; mouse: boolean; begin: () => void } | null = null
   let tapping = false
   /** Avisa o clique de que os dedos já soltaram as teclas. */
   let settled: (() => void) | undefined
@@ -331,18 +359,26 @@ export async function createDesk(
       const dt = Math.min(0.1, Math.max(0, time - clock))
       clock = time
       if (!run) {
-        if (next && !tapping) typist.rest()
-        else if (!tapping) typist.resume(time)
-        if (hands.length) keys = typist.at(time)
-        // A ação parte das duas mãos em descanso: espera o último toque terminar.
+        frame = -1
+        if (errand) {
+          if (time < errand.solo && !tapping) typist.solo()
+          else typist.rest(tapping)
+          if (time >= errand.end) mouse.leave(time)
+          frame = mouse.at(time)
+          if (frame < 0) { const { done } = errand; errand = null; done() }
+        } else if (next && !tapping) {
+          if (next.mouse) typist.solo()
+          else typist.rest()
+        } else if (!tapping) typist.resume(time)
+        if (hands.length) poses = typist.at(time)
+        // A ação parte das mãos em descanso: espera o último toque terminar.
         if (typist.idle && settled) { settled(); settled = undefined }
-        if (next && !tapping && typist.idle) { const { begin } = next; next = null; begin() }
+        if (next && !tapping && !errand && (next.mouse ? typist.leftFree : typist.idle)) { const { begin } = next; next = null; begin() }
       }
       if (run) {
         let left = (time - run.since) * 1000 * run.speed
         const at = run.play.findIndex(([, ms]) => (left -= ms) < 0)
         frame = at < 0 ? -1 : run.play[at][0]
-        keys = [-1, -1]
         if (run.onCue && (at < 0 || at >= run.cue)) { run.onCue(); run.onCue = undefined }
         if (at < 0) { const { done } = run; run = null; done() }
       }
@@ -354,7 +390,7 @@ export async function createDesk(
       const still = sources.head
       const pose = frame >= 0 ? staged?.action.head?.[frame] ?? still : still
       const angle = (px: number, reach: number) => Math.atan2(px / 1057, reach) * 57.3
-      const [yaw, pitch] = run || tapping ? [0, 0] : watch ? [angle(watch.x - still[0], 0.75), -angle(watch.y - still[1], 0.75)] : glanceAt(time)
+      const [yaw, pitch] = run || tapping ? [0, 0] : watch ? [angle(watch.x - still[0], 0.75), -angle(watch.y - still[1], 0.75)] : glanceAt(time, errand ? SCREEN : undefined)
       const jump = 1 - Math.exp(-dt * (watch ? 16 : 42)) // olhada rápida, como a de verdade
       gaze.yaw += (Math.max(-YAW, Math.min(YAW, yaw)) - gaze.yaw) * jump
       gaze.pitch += (Math.max(-DOWN, Math.min(UP, pitch)) - gaze.pitch) * jump
@@ -373,7 +409,12 @@ export async function createDesk(
       gl.uniform4f(uniforms.view, view.x, view.y, view.width, view.height)
       gl.uniform2f(uniforms.texel, view.width / canvas.width, view.height / canvas.height)
       gl.uniform1f(uniforms.time, time)
-      gl.uniform2f(uniforms.keys, keys[0], keys[1])
+      gl.uniform1f(uniforms.layers, poses.length ? 1 : 0)
+      if (poses.length) {
+        const [l, r] = poses
+        gl.uniform3f(uniforms.leftHand, l.frame, l.x, l.y)
+        gl.uniform3f(uniforms.rightHand, r.frame, r.x, r.y)
+      }
       gl.uniform1f(uniforms.fine, (view.width / canvas.width) * ART.width < 0.85 ? 1 : 0)
       gl.uniform1f(uniforms.fade, tall ? 1 : 0)
       gl.uniform2f(uniforms.mood, mood.row, mood.amount)
@@ -387,7 +428,7 @@ export async function createDesk(
         gl.uniform4f(uniforms.cell, frame % cols, Math.floor(frame / cols), 1 / cols, 1 / rows)
         gl.uniform2f(uniforms.grain, staged.sheet.naturalWidth, staged.sheet.naturalHeight)
       }
-      gl.uniform1f(uniforms.lid, frame < 0 && time > 1 ? lidAt(time) : 0)
+      gl.uniform1f(uniforms.lid, !run && time > 1 ? lidAt(time) : 0)
       gl.drawArrays(gl.TRIANGLES, 0, 3)
     },
     /** Carrega a ação, espera a hora de `ready` e a executa na próxima passagem da digitação pela pose inicial. */
@@ -395,9 +436,21 @@ export async function createDesk(
       const loaded = await fetchMedia(action)
       if (!run && !tapping) stage(loaded)
       await ready
-      await new Promise<void>(begin => { next = { media: loaded, begin } })
+      await new Promise<void>(begin => { next = { media: loaded, mouse: false, begin } })
       stage(loaded)
       await start(action)
+    },
+    /** Vai ao mouse: `mix` segundos com a outra mão digitando, depois `alone` segundos só no mouse. */
+    async browse(action: Action, ready: Promise<unknown>, mix = 5.5, alone = 6) {
+      const loaded = await fetchMedia(action)
+      if (!run && !tapping) stage(loaded)
+      await ready
+      await new Promise<void>(begin => { next = { media: loaded, mouse: true, begin } })
+      stage(loaded)
+      await new Promise<void>(done => {
+        errand = { solo: clock + mix, end: clock + mix + alone, done }
+        mouse.start(clock)
+      })
     },
     /** Deixa a ação carregada para responder na hora. */
     prepare(action: Action) {
@@ -415,7 +468,13 @@ export async function createDesk(
         hurry()
         await free
       }
-      typist.rest()
+      typist.rest(true)
+      if (errand) {
+        const { done } = errand
+        const free = new Promise<void>(resolve => { errand!.done = () => { done(); resolve() } })
+        mouse.leave(clock, 2.6)
+        await free
+      }
       if (!typist.idle) await new Promise<void>(free => { settled = free })
       stage(loaded)
       await start(action, action.play.findIndex(([n]) => n === 7), onTouch)

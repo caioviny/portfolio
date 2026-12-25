@@ -10,7 +10,7 @@ export function documentTop(el: HTMLElement) {
 const COVER = 360, REVEAL = 420, STAGGER = 34
 
 /**
- * Vai direto a um ponto da página sem atravessar o que está no meio (a corrida da Experiência e o carrossel de
+ * Vai direto a um ponto da página sem atravessar o que está no meio (a caminhada da Experiência e o carrossel de
  * projetos só andam quando a pessoa rola por eles): uma parede de blocos cobre a tela, a página troca e ela sai.
  */
 export async function leap(top: number, tone: string) {

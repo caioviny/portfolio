@@ -1,10 +1,10 @@
 /**
- * Piso 3D da corrida: blocos de relevo (como as células de um mapa de elevação) em perspectiva.
+ * Piso 3D da caminhada: blocos de relevo (como as células de um mapa de elevação) em perspectiva.
  * Cada pisada afunda os blocos sob o pé e solta uma onda que corre pelo chão.
  * A câmera é a mesma do render do personagem, para os dois dividirem o mesmo espaço.
  */
 const EYE = 1.12 // altura da câmera, em metros
-const DIST = 7.09 // distância da câmera até quem corre
+const DIST = 7.09 // distância da câmera até quem anda
 const CELL = 0.34
 const FAR = 2.0
 const NEAR = -2.9
@@ -26,10 +26,10 @@ export class Ground {
   step(x: number, z: number, now: number, force = 1, direction = 1) {
     this.steps.push({ x, z, at: now, force })
     if (this.steps.length > 7) this.steps.shift()
-    for (let i = 0; i < 7; i++) {
+    for (let i = 0; i < 3; i++) {
       this.dust.push({
         x: x - direction * 0.04 + (Math.random() - 0.5) * 0.16, y: 0.02, z: z - 0.06 - Math.random() * 0.12,
-        vx: -direction * (0.25 + Math.random() * 0.8), vy: 0.35 + Math.random() * 0.75,
+        vx: -direction * (0.12 + Math.random() * 0.4), vy: 0.22 + Math.random() * 0.45,
         r: 0.008 + Math.random() * 0.02, life: 1,
       })
     }

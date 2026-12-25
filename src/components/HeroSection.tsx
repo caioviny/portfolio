@@ -7,6 +7,8 @@ import plate from '../assets/capa/mesa.webp'
 import board from '../assets/capa/teclado.webp'
 import left from '../assets/capa/mao-esquerda.webp'
 import right from '../assets/capa/mao-direita.webp'
+import bare from '../assets/capa/sem-maos.webp'
+import sleeves from '../assets/capa/bracos.webp'
 import eyes from '../assets/capa/pisca.webp'
 import mouth from '../assets/capa/boca.webp'
 import look from '../assets/capa/olhar.webp'
@@ -19,8 +21,9 @@ const action = (name: string, play: Action['play'], box: number[], cols: number,
   head: (heads as Record<string, unknown>)[name] as number[][] | undefined,
 })
 const WAVE = action('aceno', PLAY.wave, [608, 188, 772, 1080], 4, 4)
+/** Mão no mouse: só o braço, para o rosto continuar vivo. */
+const MOUSE = action('rato', PLAY.mouse, [1180, 600, 480, 668], 8, 4)
 const ROUTINE = [
-  action('mouse', PLAY.mouse, [1040, 268, 600, 1000], 4, 4),
   action('cafe', PLAY.coffee, [1040, 268, 820, 1000], 5, 5),
   action('pensar', PLAY.think, [848, 268, 764, 1000], 5, 4),
 ].filter(a => a.sheet)
@@ -31,7 +34,7 @@ const REACH = [
 const TIP_Y = 788
 /** Aceno, café, mouse e toques: desligados até as folhas saírem com a mão nova. */
 const GESTURES = false
-const PAUSE = 7000 // ms digitando entre uma ação e outra
+const PAUSE = 6500 // ms digitando com as duas mãos entre uma ação e outra
 
 const NAME = ['Caio', 'Tavares']
 const LETTERS = NAME.join('').length
@@ -164,14 +167,19 @@ export default function HeroSection() {
     window.addEventListener('pointermove', onMove)
     document.addEventListener('visibilitychange', play)
 
-    // Cumprimenta quem chega, volta a digitar e, de tempos em tempos, usa o mouse, toma café ou para para pensar.
+    // Cumprimenta quem chega e trabalha em ciclos: digita, usa o mouse (com a outra mão digitando e depois descansando),
+    // volta a digitar. Entre um ciclo e outro, toma café ou para para pensar.
     const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
     const live = async (stage: NonNullable<typeof desk>) => {
       await stage.perform(WAVE, wait(900))
-      for (let i = 0; !gone && ROUTINE.length; i++) await stage.perform(ROUTINE[i % ROUTINE.length], wait(PAUSE))
+      for (let i = 0; !gone && ROUTINE.length; i++) {
+        await stage.browse(MOUSE, wait(PAUSE))
+        if (gone) return
+        await stage.perform(ROUTINE[i % ROUTINE.length], wait(PAUSE))
+      }
     }
 
-    createDesk(canvas, { plate, board, left, right, eyes, mouth, look, head: heads.parado }, () => gone).then(stage => {
+    createDesk(canvas, { plate, board, left, right, bare, sleeves, eyes, mouth, look, head: heads.parado }, () => gone).then(stage => {
       if (gone || !stage) return
       desk = stage
       draw(0)

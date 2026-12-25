@@ -8,7 +8,7 @@ const COOLDOWN = 450
 
 const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
 
-// Para a corrida da Experiência: acelera, mantém o ritmo e freia.
+// Para a caminhada da Experiência: acelera, mantém o ritmo e freia.
 const steadyPace = (t: number, ramp = 0.23) => {
   const v = 1 / (1 - ramp)
   if (t < ramp) return (v * t * t) / (2 * ramp)

@@ -1,4 +1,4 @@
-/* Experiência: a corrida */
+/* Experiência: a caminhada */
 .xp-track { position: relative; }
 .xp-stage {
   --sky: #F9DCC2; --earth: #EBB48A; --ink: #8E3B1C; --unit: 280px; --segment: 1600px;
@@ -9,12 +9,12 @@
 }
 .xp-stage:active { cursor: grabbing; }
 
-/* Tudo que se move com a corrida tem como origem o ponto onde a pessoa pisa. */
+/* Tudo que se move com a caminhada tem como origem o ponto onde a pessoa pisa. */
 .xp-stage { --runner: 56%; }
 .xp-years, .xp-world { position: absolute; left: var(--runner); bottom: var(--floor); width: 0; height: 0; will-change: transform; }
 .xp-years span {
   position: absolute; bottom: calc(var(--unit) * 0.2);
-  left: calc(var(--segment) * 0.62 * var(--i));
+  left: calc(var(--segment) * 0.9 * var(--i));
   transform: translateX(-36%);
   font: 800 calc(var(--unit) * 1.55)/0.74 Poppins, sans-serif; letter-spacing: -0.05em;
   color: color-mix(in srgb, var(--earth) 62%, var(--sky));

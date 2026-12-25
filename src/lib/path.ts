@@ -1,6 +1,6 @@
 /**
  * Fim da Experiência: um caminho que segue até o horizonte e ainda está sendo montado.
- * Perto de quem corre as peças já estão firmes; lá na frente elas chegam pelo ar e se encaixam, sem nunca terminar.
+ * Perto de quem anda as peças já estão firmes; lá na frente elas chegam pelo ar e se encaixam, sem nunca terminar.
  * Usa a mesma câmera do piso (lib/ground.ts).
  */
 import type { Rgb } from './ground'
