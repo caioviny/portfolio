@@ -1,83 +1,135 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from 'react'
-import { AnimatePresence, motion, useInView, useMotionTemplate, useReducedMotion, useSpring, useTransform } from 'framer-motion'
-import { Check, ChevronRight, Copy, Github, Linkedin, Mail, MapPin, type LucideIcon } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react'
+import { useReducedMotion } from 'framer-motion'
+import { Check, Copy, FileDown, Github, Mail } from 'lucide-react'
 import { fitQuad } from '../lib/quad'
-import phone from '../assets/contato/celular.webp'
-import leftArm from '../assets/contato/esquerdo.webp'
-import rightArm from '../assets/contato/direito.webp'
-import body from '../assets/contato/corpo.webp'
-import avatar from '../assets/contato/avatar.webp'
+import scene from '../assets/contato/cena.webp'
+import thumbSheet from '../assets/contato/polegar.webp'
+import portrait from '../assets/contato/eu.webp'
+import contours from '../assets/contato/curvas.svg'
 import './contact.css'
 
 const EMAIL = 'caiotdev@gmail.com'
-const CONTACTS: { label: string; value: string; href: string; color: string; Icon: LucideIcon }[] = [
-  { label: 'E-mail', value: EMAIL, href: `mailto:${EMAIL}`, color: '#E5484D', Icon: Mail },
-  { label: 'LinkedIn', value: 'in/caio-t-665bb9288', href: 'https://www.linkedin.com/in/caio-t-665bb9288/', color: '#0A66C2', Icon: Linkedin },
-  { label: 'GitHub', value: '@caioviny', href: 'https://github.com/caioviny', color: '#1F2328', Icon: Github },
+const RESUME = `${import.meta.env.BASE_URL}curriculo-caio-tavares.pdf`
+const LinkedinMark = () => (
+  <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <path d="M4.5 3a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6ZM3 8.300h3.100V21H3V8.300Zm5.1 0h3v1.800h.1c.4-.8 1.5-2 3.4-2 3.6 0 4.3 2.3 4.3 5.300V21h-3.100v-6.700c0-1.6 0-3.5-2.1-3.500s-2.5 1.7-2.5 3.400V21H8.100V8.300Z" />
+  </svg>
+)
+const ROWS: { label: string; value: string; href: string; color: string; opening: string; icon: ReactNode; file?: boolean }[] = [
+  { label: 'E-mail', value: EMAIL, href: `mailto:${EMAIL}`, color: '#2F7BFF', opening: 'Abrindo o e-mail', icon: <Mail aria-hidden="true" /> },
+  { label: 'LinkedIn', value: 'in/caio-t-665bb9288', href: 'https://www.linkedin.com/in/caio-t-665bb9288/', color: '#0A66C2', opening: 'Abrindo o LinkedIn', icon: <LinkedinMark /> },
+  { label: 'GitHub', value: '@caioviny', href: 'https://github.com/caioviny', color: '#3A4358', opening: 'Abrindo o GitHub', icon: <Github aria-hidden="true" /> },
+  { label: 'Currículo', value: 'Baixar em PDF', href: RESUME, color: '#1E9E6A', opening: 'Baixando o currículo', icon: <FileDown aria-hidden="true" />, file: true },
 ]
 
 /**
- * A cena foi renderizada em camadas de um quadro de 2000 x 1600: celular, braço que segura, mão que toca e corpo.
- * Entre o celular e as mãos entra a tela, que é HTML encaixado nos quatro cantos do vidro.
+ * A cena é uma imagem de 2400 x 1080 com as mãos e o aparelho. A tela é HTML encaixado nos quatro cantos do vidro,
+ * e por cima vem o polegar direito: 5 quadros por linha para deslizar e mais um, por linha, encostando no vidro.
  */
-const LAYERS = {
-  phone: { src: phone, box: [740, 340, 320, 540] },
-  left: { src: leftArm, box: [680, 560, 660, 660] },
-  right: { src: rightArm, box: [860, 480, 620, 660] },
-  body: { src: body, box: [900, 300, 820, 1300] },
-}
-const GLASS: [number, number][] = [[795.6, 402.9], [987.2, 396.4], [1003.3, 816.5], [814.3, 828.9]]
-/** Onde está a ponta do dedo na imagem, e o cotovelo em torno do qual o braço gira. */
-const TIP = [971.3, 599.3], ELBOW = [1480, 1070]
-/** Tela do celular, em pixels de layout. */
-const SCREEN = { w: 240, h: 519, rowTop: 128, row: 58, gap: 9 }
-const SPRING = { stiffness: 210, damping: 24, mass: 0.7 }
-
-function useLayout() {
-  const ref = useRef<HTMLElement>(null)
-  const [size, setSize] = useState({ w: 1440, h: 723 })
-  useEffect(() => {
-    const el = ref.current!
-    const observer = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight }))
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [])
-  const tall = size.w < 900
-  const scale = tall ? Math.min(1.5, Math.max(0.95, size.w / 385)) : Math.max(0.95, (size.h - 72) / 588)
-  // No computador a cena ocupa a metade direita; no celular, o aparelho vem para a frente e ele chega mais perto.
-  const x = tall ? size.w * 0.33 - 900 * scale : Math.max(size.w * 0.525, 560 + 170 * scale) - 900 * scale
-  const y = tall ? 0 : 72 - 345 * scale
-  return { ref, tall, scale, x, y, near: tall ? -118 : 0 }
-}
+const SCENE = { w: 2400, h: 1080 }
+const GLASS: [number, number][] = [[1257.51, 126.87], [1622.65, 126.87], [1625.27, 920.84], [1254.88, 920.84]]
+const PHONE = { x: 1440, y: 524, top: 107, w: 392 }
+const THUMB = { x: 1465, y: 430, w: 480, h: 650, cols: 6, perRow: 5, press: 16 }
+const SCREEN = { w: 390, h: 844, list: 452, row: 76 }
+const NAV = 74 // o aparelho começa abaixo do menu
+const ZOOM = 1.018 // sobra para a cena se mover com o mouse
+const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
 export default function ContactSection() {
-  const { ref, tall, scale, x, y, near } = useLayout()
-  const inView = useInView(ref, { amount: 0.4 })
-  const calm = useReducedMotion()
-  const [aim, setAim] = useState(0)
-  const [held, setHeld] = useState(false)
-  const [tap, setTap] = useState<{ row: number; id: number } | null>(null)
-  const [banner, setBanner] = useState<number | null>(null)
+  const sectionRef = useRef<HTMLElement>(null)
+  const stageRef = useRef<HTMLDivElement>(null)
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const listRef = useRef<HTMLUListElement>(null)
+  const appRef = useRef<HTMLDivElement>(null)
+  const shadowRef = useRef<HTMLSpanElement>(null)
+  /** Estado da mão, lido a cada quadro sem passar pelo React. */
+  const hand = useRef({ aim: 1, at: 1, speed: 0, press: false, busy: false, held: false, since: 0 })
+  const calm = !!useReducedMotion()
+  const [upright, setUpright] = useState(false)
+  const [opened, setOpened] = useState(0)
   const [copied, setCopied] = useState(false)
   const [clock, setClock] = useState('')
-  const glass = useMemo(() => fitQuad(SCREEN.w, SCREEN.h, GLASS.map(([gx, gy]) => [gx * scale, gy * scale])), [scale])
+  const glass = useMemo(() => fitQuad(SCREEN.w, SCREEN.h, GLASS).css, [])
 
-  /* O braço gira no cotovelo para o dedo cair na linha certa. */
-  const turn = useSpring(0, SPRING), slideX = useSpring(0, SPRING), slideY = useSpring(0, SPRING), push = useSpring(0, { stiffness: 700, damping: 26 })
+  /* A cena cobre a seção com o aparelho sempre inteiro; o polegar desliza até a linha da vez. */
   useEffect(() => {
-    const [tx, ty] = glass.at(SCREEN.w * 0.89, SCREEN.rowTop + aim * (SCREEN.row + SCREEN.gap) + SCREEN.row / 2).map(v => v / scale)
-    const angle = Math.atan2(ty - ELBOW[1], tx - ELBOW[0]) - Math.atan2(TIP[1] - ELBOW[1], TIP[0] - ELBOW[0])
-    const cos = Math.cos(angle), sin = Math.sin(angle), dx = TIP[0] - ELBOW[0], dy = TIP[1] - ELBOW[1]
-    const goal = [angle * 180 / Math.PI, tx - (ELBOW[0] + dx * cos - dy * sin), ty - (ELBOW[1] + dx * sin + dy * cos)]
-    ;[turn, slideX, slideY].forEach((value, i) => (calm ? value.jump(goal[i]) : value.set(goal[i])))
-  }, [aim, glass, scale, calm, turn, slideX, slideY])
+    const section = sectionRef.current!, stage = stageRef.current!, canvas = canvasRef.current!, shadow = shadowRef.current!
+    const links = [...listRef.current!.querySelectorAll('a')]
+    const ctx = canvas.getContext('2d')!
+    const sheet = new Image()
+    const h = hand.current
+    let base = { x: 0, y: 0, s: 1 }, shown = -1, frame = 0, before = 0
+    let toX = 0, toY = 0, px = 0, py = 0
 
-  // Enquanto ninguém mexe, o dedo passeia pelos contatos.
-  useEffect(() => {
-    if (!inView || held || calm) return
-    const timer = setInterval(() => setAim(i => (i + 1) % CONTACTS.length), 2600)
-    return () => clearInterval(timer)
-  }, [inView, held, calm])
+    const place = () => {
+      const zoom = calm ? 1 : ZOOM
+      const x = base.x - PHONE.x * base.s * (zoom - 1) + px * 11
+      const y = base.y - (SCENE.h * base.s * (zoom - 1)) / 2 + py * 5
+      stage.style.transform = `translate(${x}px, ${y}px) scale(${base.s * zoom})`
+    }
+    const measure = () => {
+      const w = section.clientWidth, vh = section.clientHeight, tall = w < vh * 1.15
+      setUpright(tall)
+      if (tall) {
+        const top = w < 600 ? 178 : 230
+        const s = Math.max(Math.min((w * 0.8) / PHONE.w, (vh - top + 40) / 900), (vh - top + 70) / SCENE.h)
+        base = { s, x: w / 2 - PHONE.x * s, y: top - 60 * s }
+      } else {
+        const s = Math.max(vh / SCENE.h, w / SCENE.w)
+        base = { s, x: Math.min(0, Math.max(w - SCENE.w * s, w * 0.625 - PHONE.x * s)), y: Math.max(0, NAV - PHONE.top * s) }
+      }
+      section.toggleAttribute('data-gap', base.y > 0)
+      place()
+    }
+    const paint = (n: number) => {
+      if (n === shown || !sheet.naturalWidth) return
+      shown = n
+      ctx.clearRect(0, 0, THUMB.w, THUMB.h)
+      ctx.drawImage(sheet, (n % THUMB.cols) * THUMB.w, Math.floor(n / THUMB.cols) * THUMB.h, THUMB.w, THUMB.h, 0, 0, THUMB.w, THUMB.h)
+    }
+    const step = (t: number) => {
+      const dt = Math.min(0.032, (t - before) / 1000 || 0.016)
+      before = t
+      // Enquanto ninguém mexe, o polegar passeia pelos contatos.
+      if (!h.held && !h.busy && !calm && t - h.since > 2800) { h.since = t; h.aim = (h.aim + 1) % ROWS.length }
+      if (calm) { h.at = h.aim; h.speed = 0 } else {
+        const [pull, drag] = h.busy ? [460, 39] : [190, 25]
+        h.speed += ((h.aim - h.at) * pull - h.speed * drag) * dt
+        h.at += h.speed * dt
+      }
+      paint(h.press ? THUMB.press + h.aim : Math.max(0, Math.min(THUMB.press - 1, Math.round(h.at * THUMB.perRow))))
+      shadow.style.transform = `translateY(${h.at * SCREEN.row + 15}px)`
+      shadow.style.opacity = h.press ? '0.72' : '0.46'
+      const near = Math.round(h.at)
+      links.forEach((a, i) => { a.toggleAttribute('data-aim', i === near); a.toggleAttribute('data-press', h.press && i === h.aim) })
+      px += (toX - px) * 0.06
+      py += (toY - py) * 0.06
+      place()
+      frame = requestAnimationFrame(step)
+    }
+    const onMove = (e: PointerEvent) => {
+      if (e.pointerType !== 'mouse' || calm) return
+      toX = 0.5 - e.clientX / window.innerWidth
+      toY = 0.5 - e.clientY / window.innerHeight
+    }
+
+    const resize = new ResizeObserver(measure)
+    resize.observe(section)
+    section.addEventListener('pointermove', onMove)
+    // Só anima com a seção na tela, e a folha do polegar só baixa quando ela se aproxima.
+    const nearby = new IntersectionObserver(([entry]) => { if (entry.isIntersecting && !sheet.src) sheet.src = thumbSheet }, { rootMargin: '150% 0px' })
+    const visible = new IntersectionObserver(([entry]) => {
+      cancelAnimationFrame(frame)
+      if (entry.isIntersecting) { before = performance.now(); h.since = before; frame = requestAnimationFrame(step) }
+    })
+    nearby.observe(section)
+    visible.observe(section)
+    return () => {
+      cancelAnimationFrame(frame)
+      resize.disconnect(); nearby.disconnect(); visible.disconnect()
+      section.removeEventListener('pointermove', onMove)
+    }
+  }, [calm])
 
   useEffect(() => {
     const tick = () => setClock(new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }))
@@ -86,19 +138,41 @@ export default function ContactSection() {
     return () => clearInterval(timer)
   }, [])
 
-  /* Toque: o dedo vai até a linha, encosta, e só então o contato abre. */
-  const released = useRef(false)
-  const open = (e: MouseEvent<HTMLAnchorElement>, row: number) => {
-    if (released.current) { released.current = false; return }
-    if (calm || e.ctrlKey || e.metaKey) return
+  const hold = (row: number) => { hand.current.held = true; if (!hand.current.busy) hand.current.aim = row }
+  const release = () => { hand.current.held = false; hand.current.since = performance.now() }
+
+  /* Toque: o polegar chega, encosta, o aplicativo nasce no ícone e toma a tela, e só então o endereço abre. */
+  const passing = useRef(false)
+  const tap = async (e: MouseEvent<HTMLAnchorElement>, row: number) => {
+    if (passing.current) { passing.current = false; return }
+    if (calm || e.ctrlKey || e.metaKey || e.shiftKey) return
     e.preventDefault()
-    const link = e.currentTarget
-    setHeld(true)
-    setAim(row)
-    setTimeout(() => { push.set(1); setTap({ row, id: performance.now() }); setBanner(row) }, 260)
-    setTimeout(() => push.set(0), 400)
-    setTimeout(() => { released.current = true; link.click() }, 560)
-    setTimeout(() => setBanner(null), 2400)
+    const h = hand.current, link = e.currentTarget, app = appRef.current!
+    if (h.busy) return
+    h.busy = true
+    h.aim = row
+    setOpened(row)
+    await wait(80 + Math.min(Math.abs(h.at - row), 3) * 60)
+    h.press = true
+    link.querySelector('.ct-ripple')!.animate(
+      [{ transform: 'scale(0.4)', opacity: 0.5 }, { transform: 'scale(16)', opacity: 0 }],
+      { duration: 520, easing: 'cubic-bezier(0.2, 0.7, 0.2, 1)' },
+    )
+    await wait(110)
+    h.press = false
+    const top = SCREEN.list + SCREEN.row * row + 16, bottom = SCREEN.h - top - 44
+    const small = `inset(${top}px 312px ${bottom}px 34px round 13px)`, full = 'inset(0px 0px 0px 0px round 56px)'
+    app.animate([{ clipPath: small, opacity: 1 }, { clipPath: full, opacity: 1 }], { duration: 380, easing: 'cubic-bezier(0.3, 0.9, 0.25, 1)', fill: 'forwards' })
+    app.firstElementChild!.animate([{ opacity: 0, transform: 'scale(0.6)' }, { opacity: 0, transform: 'scale(0.75)', offset: 0.25 }, { opacity: 1, transform: 'none' }], { duration: 380, easing: 'ease-out' })
+    await wait(430)
+    passing.current = true
+    link.click()
+    passing.current = false
+    await wait(1100)
+    app.animate([{ clipPath: full, opacity: 1 }, { clipPath: small, opacity: 1, offset: 0.92 }, { clipPath: small, opacity: 0 }], { duration: 340, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'forwards' })
+    await wait(340)
+    h.busy = false
+    h.since = performance.now()
   }
 
   const copy = async () => {
@@ -107,97 +181,60 @@ export default function ContactSection() {
     setTimeout(() => setCopied(false), 2000)
   }
 
-  /* As camadas se afastam de leve com o mouse. */
-  const px = useSpring(0, { stiffness: 70, damping: 18 }), py = useSpring(0, { stiffness: 70, damping: 18 })
-  const onMove = (e: PointerEvent) => {
-    if (e.pointerType !== 'mouse' || calm) return
-    px.set(e.clientX / window.innerWidth - 0.5)
-    py.set(e.clientY / window.innerHeight - 0.5)
-  }
-  const nearX = useTransform(px, v => v * -16 + near * scale), nearY = useTransform(py, v => v * -7)
-  const farX = useTransform(px, v => v * 9), farY = useTransform(py, v => v * 5)
-  const arm = useTransform([turn, slideX, slideY, push], ([r, sx, sy, p]: number[]) =>
-    `translate(${(sx - p * 9) * scale}px, ${(sy + p * 2) * scale}px) rotate(${r - p * 0.5}deg)`)
-  const shadowAt = useTransform(push, [0, 1], [0.2, 0.42])
-  const word = useMotionTemplate`translate(${useTransform(px, v => v * 40)}px, ${useTransform(py, v => v * 18)}px)`
-
-  const place = ([bx, by, bw, bh]: number[]): CSSProperties => ({ left: bx * scale, top: by * scale, width: bw * scale, height: bh * scale })
-  const rowY = SCREEN.rowTop + aim * (SCREEN.row + SCREEN.gap) + SCREEN.row / 2
-
+  const box: CSSProperties = { left: THUMB.x, top: THUMB.y, width: THUMB.w, height: THUMB.h }
   return (
-    <section id="contato" ref={ref} className={`ct${tall ? ' is-tall' : ''}`} onPointerMove={onMove} aria-label="Contato">
-      <motion.span className="ct-word" style={{ transform: word }} aria-hidden="true">Oi!</motion.span>
+    <section id="contato" ref={sectionRef} className={`ct${upright ? ' is-upright' : ''}`} aria-label="Contato">
+      <div className="ct-stage" ref={stageRef}>
+        <img className="ct-photo" src={scene} width={SCENE.w} height={SCENE.h} loading="lazy" draggable={false} alt="Mãos segurando um celular diante da mesa de trabalho, com código aberto no monitor ao fundo" />
+        <div className="ct-screen" style={{ transform: glass }} onPointerLeave={release}>
+          <div className="ct-cover">
+            <img src={contours} alt="" loading="lazy" draggable={false} />
+            <img src={portrait} alt="Caio Tavares olhando para o celular na mão" loading="lazy" draggable={false} />
+          </div>
+          <div className="ct-status" aria-hidden="true"><span>{clock}</span><i /></div>
+          <span className="ct-island" />
+          <p className="ct-name"><b>Caio Tavares</b>Desenvolvedor de Sistemas</p>
+          <ul ref={listRef}>
+            {ROWS.map(({ label, value, href, color, icon, file }, i) => (
+              <li key={label}>
+                <a
+                  href={href}
+                  {...(file ? { download: true } : href.startsWith('http') ? { target: '_blank', rel: 'noreferrer' } : {})}
+                  onPointerEnter={e => { if (e.pointerType === 'mouse') hold(i) }}
+                  onFocus={() => hold(i)}
+                  onBlur={release}
+                  onClick={e => tap(e, i)}
+                >
+                  <span className="ct-icon" style={{ background: color }}>{icon}</span>
+                  <span className="ct-label"><b>{label}</b>{value}</span>
+                  <span className="ct-ripple" aria-hidden="true" />
+                </a>
+              </li>
+            ))}
+          </ul>
+          <span className="ct-shadow" ref={shadowRef} aria-hidden="true" />
+          <div className="ct-app" ref={appRef} style={{ background: ROWS[opened].color }} aria-hidden="true">
+            <div>{ROWS[opened].icon}<p>{ROWS[opened].opening}</p></div>
+          </div>
+          <span className="ct-glare" aria-hidden="true" />
+          <span className="ct-bar" aria-hidden="true" />
+        </div>
+        <canvas className="ct-thumb" ref={canvasRef} width={THUMB.w} height={THUMB.h} style={box} aria-hidden="true" />
+      </div>
 
       <div className="ct-text">
         <h2>Vamos conversar?</h2>
-        <p>Estou sempre aberto a novas oportunidades e parcerias. Toque em um contato no celular ou me escreva direto.</p>
+        <p>Estou sempre aberto a novas oportunidades e parcerias. Escolha no celular por onde a gente se fala.</p>
         <button className="ct-copy" onClick={copy}>
-          {copied ? <Check size={18} aria-hidden="true" /> : <Copy size={18} aria-hidden="true" />}
+          {copied ? <Check size={19} aria-hidden="true" /> : <Copy size={19} aria-hidden="true" />}
           <span aria-live="polite">{copied ? 'E-mail copiado' : EMAIL}</span>
         </button>
       </div>
 
-      <div className="ct-scene" style={tall ? { height: 905 * scale, marginTop: -330 * scale + 24 } : undefined}>
-        <div className="ct-stage" style={{ left: x, top: y }}>
-          <motion.div className="ct-layer" style={{ x: farX, y: farY }}>
-            <img src={LAYERS.phone.src} alt="" style={place(LAYERS.phone.box)} draggable={false} />
-            <div
-              className="ct-screen"
-              style={{ width: SCREEN.w, height: SCREEN.h, transform: glass.css }}
-              onPointerEnter={() => setHeld(true)}
-              onPointerLeave={() => setHeld(false)}
-            >
-              <div className="ct-status" aria-hidden="true"><b>{clock}</b><i /></div>
-              <div className="ct-me">
-                <img src={avatar} alt="" width={54} height={54} />
-                <p><b>Caio Tavares</b>Desenvolvedor</p>
-              </div>
-              <ul style={{ top: SCREEN.rowTop, gap: SCREEN.gap }}>
-                {CONTACTS.map(({ label, value, href, color, Icon }, i) => (
-                  <li key={label}>
-                    <a
-                      href={href}
-                      {...(href.startsWith('http') ? { target: '_blank', rel: 'noreferrer' } : {})}
-                      style={{ height: SCREEN.row, '--c': color } as CSSProperties}
-                      data-aim={(aim === i && held) || undefined}
-                      onPointerEnter={() => setAim(i)}
-                      onFocus={() => { setHeld(true); setAim(i) }}
-                      onBlur={() => setHeld(false)}
-                      onClick={e => open(e, i)}
-                    >
-                      <span className="ct-icon"><Icon size={19} aria-hidden="true" /></span>
-                      <span className="ct-label"><b>{label}</b>{value}</span>
-                      <ChevronRight size={17} aria-hidden="true" />
-                      {tap?.row === i && <span key={tap.id} className="ct-ripple" aria-hidden="true" />}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-              <p className="ct-place"><MapPin size={14} aria-hidden="true" /> Bahia, Brasil</p>
-              <motion.span className="ct-shadow" aria-hidden="true" animate={{ y: rowY + 9 }} transition={calm ? { duration: 0 } : { type: 'spring', ...SPRING }} style={{ opacity: shadowAt }} />
-              <AnimatePresence>
-                {banner !== null && (
-                  <motion.p className="ct-banner" role="status" initial={{ y: -100 }} animate={{ y: 0 }} exit={{ y: -100 }} transition={{ type: 'spring', stiffness: 420, damping: 32 }}>
-                    Abrindo {CONTACTS[banner].label}
-                  </motion.p>
-                )}
-              </AnimatePresence>
-            </div>
-            <img className="is-front" src={LAYERS.left.src} alt="" style={place(LAYERS.left.box)} draggable={false} />
-          </motion.div>
-
-          <motion.div className="ct-layer is-front" style={{ x: farX, y: farY }}>
-            <motion.img
-              src={LAYERS.right.src} alt="" draggable={false}
-              style={{ ...place(LAYERS.right.box), transform: arm, transformOrigin: `${(ELBOW[0] - LAYERS.right.box[0]) * scale}px ${(ELBOW[1] - LAYERS.right.box[1]) * scale}px` }}
-            />
-          </motion.div>
-
-          <motion.div className="ct-layer is-front" style={{ x: nearX, y: nearY }}>
-            <img className="ct-body" src={LAYERS.body.src} alt="Caio de costas, segurando um celular com os contatos dele na tela" style={place(LAYERS.body.box)} draggable={false} />
-          </motion.div>
-        </div>
-      </div>
+      <p className="ct-credit">
+        Mãos adaptadas de <a href="https://sketchfab.com/3d-models/rigged-hand-eae97cc2a742413cb5338ab942b12c1e" target="_blank" rel="noreferrer">Rigged hand</a>, de Elena FF,{' '}
+        <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.pt-br" target="_blank" rel="noreferrer">CC BY-SA 4.0</a>
+      </p>
     </section>
   )
 }
