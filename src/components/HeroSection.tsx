@@ -4,7 +4,9 @@ import InteractiveField from './InteractiveField'
 import { ART, PLAY, createDesk, type Action } from '../lib/desk'
 import { leapTo } from '../lib/leap'
 import plate from '../assets/capa/mesa.webp'
-import hands from '../assets/capa/maos.webp'
+import board from '../assets/capa/teclado.webp'
+import left from '../assets/capa/mao-esquerda.webp'
+import right from '../assets/capa/mao-direita.webp'
 import eyes from '../assets/capa/pisca.webp'
 import mouth from '../assets/capa/boca.webp'
 import look from '../assets/capa/olhar.webp'
@@ -16,17 +18,19 @@ const action = (name: string, play: Action['play'], box: number[], cols: number,
   sheet: art[`../assets/capa/acao-${name}.webp`], gate: art[`../assets/capa/acao-${name}-area.webp`], play, box, cols, rows,
   head: (heads as Record<string, unknown>)[name] as number[][] | undefined,
 })
-const WAVE = action('aceno', PLAY.wave, [608, 188, 772, 1064], 4, 4)
+const WAVE = action('aceno', PLAY.wave, [608, 188, 772, 1080], 4, 4)
 const ROUTINE = [
-  action('mouse', PLAY.mouse, [1040, 268, 600, 984], 4, 4),
-  action('cafe', PLAY.coffee, [1040, 268, 820, 984], 5, 5),
-  action('pensar', PLAY.think, [848, 268, 764, 984], 5, 4),
+  action('mouse', PLAY.mouse, [1040, 268, 600, 1000], 4, 4),
+  action('cafe', PLAY.coffee, [1040, 268, 820, 1000], 5, 5),
+  action('pensar', PLAY.think, [848, 268, 764, 1000], 5, 4),
 ].filter(a => a.sheet)
 /** Toque nos botões: quatro alcances do braço. `tip` é onde o dedo encosta, em pixels da arte. */
 const REACH = [
   { tip: 744, name: 't4', x: 700 }, { tip: 584, name: 't3', x: 540 }, { tip: 414, name: 't2', x: 370 }, { tip: 274, name: 't1', x: 230 },
-].map(({ tip, name, x }) => ({ tip, action: action(name, PLAY.tap, [x, 188, (name === 't4' ? 1500 : 1580) - x, 1064], 3, 3) })).filter(r => r.action.sheet)
+].map(({ tip, name, x }) => ({ tip, action: action(name, PLAY.tap, [x, 188, 1580 - x, 1080], 3, 3) })).filter(r => r.action.sheet)
 const TIP_Y = 788
+/** Aceno, café, mouse e toques: desligados até as folhas saírem com a mão nova. */
+const GESTURES = false
 const PAUSE = 7000 // ms digitando entre uma ação e outra
 
 const NAME = ['Caio', 'Tavares']
@@ -74,7 +78,7 @@ export default function HeroSection() {
       // A mesa vai de ponta a ponta, e o cabelo só cobre a parte de baixo do nome.
       const free = tall ? 80 + greeting + size * 1.5 : 78 + greeting + size * 0.59
       const scale = tall
-        ? Math.max((h - free - intro.offsetHeight - 24) / (reach + 185), 0.3)
+        ? Math.max((h - free - intro.offsetHeight - 24) / (reach + 205), 0.3)
         : Math.min(Math.max(w / ART.width, h / ART.height), (h - free) / (ART.height - ART.hair))
       const desk = tall ? free + reach * scale : h - (ART.height - ART.desk) * scale
       const top = desk - ART.desk * scale
@@ -94,7 +98,7 @@ export default function HeroSection() {
       section.style.background = tall ? `linear-gradient(transparent ${edge}px, ${DESK_COLOR} ${edge}px), var(--gradient-hero)` : ''
       name.style.top = `${tall ? 80 : hair - greeting - size * 0.59}px`
       if (tall) {
-        intro.style.cssText = `top:${desk + 185 * scale}px`
+        intro.style.cssText = `top:${desk + 205 * scale}px`
       } else {
         const side = `max(28px, calc(50% - ${Math.min(600, w * 0.44)}px))`
         // Os botões ficam na altura em que o dedo dele alcança.
@@ -167,7 +171,7 @@ export default function HeroSection() {
       for (let i = 0; !gone && ROUTINE.length; i++) await stage.perform(ROUTINE[i % ROUTINE.length], wait(PAUSE))
     }
 
-    createDesk(canvas, { plate, hands, eyes, mouth, look, head: heads.parado }, () => gone).then(stage => {
+    createDesk(canvas, { plate, board, left, right, eyes, mouth, look, head: heads.parado }, () => gone).then(stage => {
       if (gone || !stage) return
       desk = stage
       draw(0)
@@ -175,6 +179,7 @@ export default function HeroSection() {
       play()
       const saving = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData
       if (calm || saving) return
+      if (!GESTURES) return
       live(stage).catch(() => {})
       const buttons = [...intro.querySelectorAll<HTMLElement>('.hero-cta > *')]
       const prepare = () => buttons.forEach(button => { const reach = reachFor(button); if (reach) stage.prepare(reach) })

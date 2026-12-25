@@ -2,15 +2,19 @@
  * Caio à mesa: uma imagem nítida que respira e balança de leve, com uma folha de quadros só para as mãos
  * digitando e as pálpebras fechando em três passos para piscar. Tudo composto na placa de vídeo.
  */
+import { Typist } from './typing'
+
 export const ART = { width: 2400, height: 1350, hair: 308, desk: 1066 }
 // Recortes dentro da arte, em pixels: x, y, largura, altura.
-const HANDS = [864, 864, 672, 378]
+const BOARD = [940, 1060, 480, 216] // teclado e mãos em descanso, com 2,5 vezes mais pontos que o resto da arte
+const LEFT = [1224, 1072, 176, 140] // mão esquerda dele (à direita de quem vê)
+const RIGHT = [996, 1072, 176, 140]
 const EYES = [1032, 405, 336, 180]
 const MOUTH = [1032, 445, 336, 200]
 /** Olhar: 7 direções na horizontal (graus) por 4 na vertical, já renderizadas; entre uma e outra, mistura as vizinhas. */
 const LOOK = [1092, 446, 220, 68]
 const YAW = 15, UP = 6, DOWN = 14
-const TILES = [4, 3]
+const TILES = [8, 5]
 
 /**
  * Ações que ele faz de tempos em tempos. Cada uma tem uma folha de quadros (só do que se mexe) e uma máscara
@@ -34,7 +38,7 @@ const vec4 = (r: number[]) => `vec4(${r.map(n => n.toFixed(1)).join(', ')})`
 const FRAGMENT = `
 precision highp float;
 varying vec2 v;
-uniform sampler2D plate, hands, eyes, action, gate, mouth, look;
+uniform sampler2D plate, board, eyes, action, gate, mouth, look, left, right;
 uniform vec2 gaze, sway;
 uniform vec3 crown;
 uniform vec2 mood;
@@ -42,9 +46,13 @@ uniform vec4 box, cell;
 uniform float acting;
 uniform vec4 view;
 uniform vec2 texel;
-uniform float time, lid, key, fade;
+uniform vec2 keys, grain;
+uniform float time, lid, fade, fine;
 const vec2 ART = vec2(${ART.width}.0, ${ART.height}.0);
-const vec4 H = ${vec4(HANDS)};
+const vec4 B = ${vec4(BOARD)};
+const vec4 HL = ${vec4(LEFT)};
+const vec4 HR = ${vec4(RIGHT)};
+const vec2 T = vec2(${TILES[0]}.0, ${TILES[1]}.0);
 const vec4 E = ${vec4(EYES)};
 const vec4 M = ${vec4(MOUTH)};
 const vec4 L = ${vec4(LOOK)};
@@ -71,13 +79,38 @@ vec2 hair(vec2 p) {
   return vec2(c * d.x - s * d.y, s * d.x + c * d.y);
 }
 
+// Catmull-Rom em 9 leituras: quando a tela tem mais pontos que a arte, o detalhe amplia sem borrar.
+vec4 crisp(sampler2D from, vec2 p, vec2 size) {
+  if (fine < 0.5) return texture2D(from, p);
+  vec2 q = p * size, c = floor(q - 0.5) + 0.5, f = q - c;
+  vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+  vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f), w = w1 + w2;
+  vec2 a = (c - 1.0) / size, m = (c + w2 / w) / size, z = (c + 2.0) / size;
+  vec4 o = texture2D(from, m) * w.x * w.y
+    + texture2D(from, vec2(a.x, m.y)) * w0.x * w.y + texture2D(from, vec2(z.x, m.y)) * w3.x * w.y
+    + texture2D(from, vec2(m.x, a.y)) * w.x * w0.y + texture2D(from, vec2(m.x, z.y)) * w.x * w3.y
+    + texture2D(from, a) * w0.x * w0.y + texture2D(from, vec2(z.x, a.y)) * w3.x * w0.y
+    + texture2D(from, vec2(a.x, z.y)) * w0.x * w3.y + texture2D(from, z) * w3.x * w3.y;
+  o = clamp(o, 0.0, 1.0);
+  return vec4(min(o.rgb, o.a), o.a);
+}
+/** Quadro de uma das mãos: a folha só traz o que muda em relação ao descanso. */
+vec4 stroke(sampler2D from, float n, vec2 at) {
+  return texture2D(from, (vec2(mod(n, T.x), floor(n / T.x)) + clamp(at, 0.003, 0.997)) / T);
+}
+
 vec4 still(vec2 p) {
-  vec2 h = (p - H.xy) / H.zw;
-  if (h.x > 0.004 && h.y > 0.004 && h.x < 0.996 && h.y < 0.996) {
-    vec2 tile = vec2(mod(key, ${TILES[0]}.0), floor(key / ${TILES[0]}.0));
-    return texture2D(hands, (tile + h) / vec2(${TILES[0]}.0, ${TILES[1]}.0));
+  vec4 c = crisp(plate, p / ART, ART);
+  vec2 k = (p - B.xy) / B.zw;
+  if (k.x > 0.0 && k.y > 0.0 && k.x < 1.0 && k.y < 1.0) {
+    vec4 l = texture2D(board, k);
+    c = c * (1.0 - l.a) + l;
+    k = (p - HL.xy) / HL.zw;
+    if (keys.x > -0.5 && k.x > 0.0 && k.y > 0.0 && k.x < 1.0 && k.y < 1.0) { l = stroke(left, keys.x, k); c = c * (1.0 - l.a) + l; }
+    k = (p - HR.xy) / HR.zw;
+    if (keys.y > -0.5 && k.x > 0.0 && k.y > 0.0 && k.x < 1.0 && k.y < 1.0) { l = stroke(right, keys.y, k); c = c * (1.0 - l.a) + l; }
+    return c;
   }
-  vec4 c = texture2D(plate, p / ART);
   vec2 m = (p - M.xy) / M.zw;
   if (mood.y > 0.004 && m.x > 0.0 && m.y > 0.0 && m.x < 1.0 && m.y < 1.0) {
     vec4 l = texture2D(mouth, vec2(m.x, (mood.x + m.y) / 4.0)) * mood.y;
@@ -117,17 +150,18 @@ vec4 art(vec2 u) {
     vec2 b = (p - box.xy) / box.zw;
     if (b.x > 0.0 && b.y > 0.0 && b.x < 1.0 && b.y < 1.0) {
       vec2 at = (cell.xy + clamp(b, 0.003, 0.997)) * cell.zw;
-      c = mix(c, texture2D(action, at), texture2D(gate, at).r);
+      c = mix(c, crisp(action, at, grain), texture2D(gate, at).r);
     }
   }
   return c;
 }
 // No celular a mesa segue até o fim da tela: a borda de baixo da imagem se dissolve na cor da mesa.
-vec4 take(vec2 u) { return art(u) * (1.0 - fade * smoothstep(0.90, 0.995, u.y)); }
+vec4 take(vec2 u) { return art(u) * (1.0 - fade * smoothstep(0.940, 0.997, u.y)); }
 
 void main() {
   vec2 u = view.xy + v * view.zw, o = texel * 0.25;
-  gl_FragColor = 0.25 * (take(u - o) + take(u + o) + take(u + vec2(o.x, -o.y)) + take(u + vec2(-o.x, o.y)));
+  if (fine > 0.5) gl_FragColor = take(u);
+  else gl_FragColor = 0.25 * (take(u - o) + take(u + o) + take(u + vec2(o.x, -o.y)) + take(u + vec2(-o.x, o.y)));
 }`
 
 const load = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => {
@@ -138,13 +172,6 @@ const load = (src: string) => new Promise<HTMLImageElement>((resolve, reject) =>
 })
 
 export interface DeskView { x: number; y: number; width: number; height: number }
-
-/** Digita em rajadas: alguns segundos de teclas, uma pausa curta, e continua. */
-function keyAt(time: number) {
-  const cycle = time % 5.6
-  const typing = Math.min(cycle, 4.5)
-  return (Math.floor(typing * 10) + Math.floor(time / 5.6) * 5) % 12
-}
 
 /** Pisca a cada 4,7 s, às vezes duas vezes: 0 aberto, 1 a meio caminho, 2 quase fechado, 3 fechado. */
 const LIDS = [[0.03, 1], [0.06, 2], [0.13, 3], [0.17, 2], [0.215, 1]]
@@ -184,10 +211,10 @@ interface Run { play: Action['play']; since: number; speed: number; cue: number;
 
 export async function createDesk(
   canvas: HTMLCanvasElement,
-  sources: { plate: string; hands: string; eyes: string; mouth: string; look: string; head: number[] },
+  sources: { plate: string; board: string; left: string; right: string; eyes: string; mouth: string; look: string; head: number[] },
   cancelled = () => false,
 ) {
-  const [plate, hands, eyes, mouth, look] = await Promise.all([sources.plate, sources.hands, sources.eyes, sources.mouth, sources.look].map(load))
+  const [plate, board, eyes, mouth, look] = await Promise.all([sources.plate, sources.board, sources.eyes, sources.mouth, sources.look].map(load))
   if (cancelled()) return null
   const gl = canvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false })
 
@@ -211,6 +238,8 @@ export async function createDesk(
   // Ação carregada na placa de vídeo (uma por vez, para não pesar no celular) e o quadro atual dela.
   let staged: Media | null = null
   let frame = -1
+  // Os quadros das mãos chegam depois da primeira imagem; até lá elas descansam no teclado.
+  let hands: HTMLImageElement[] = []
 
   const upload = (unit: number, image: HTMLImageElement) => {
     gl.activeTexture(gl.TEXTURE0 + unit)
@@ -236,17 +265,23 @@ export async function createDesk(
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
     gl.enableVertexAttribArray(0)
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
-    for (const name of ['view', 'texel', 'time', 'lid', 'key', 'fade', 'box', 'cell', 'acting', 'mood', 'gaze', 'sway', 'crown']) uniforms[name] = gl.getUniformLocation(program, name)
-    ;['plate', 'hands', 'eyes', 'action', 'gate', 'mouth', 'look'].forEach((name, unit) => {
+    for (const name of ['view', 'texel', 'time', 'lid', 'keys', 'grain', 'fine', 'fade', 'box', 'cell', 'acting', 'mood', 'gaze', 'sway', 'crown']) uniforms[name] = gl.getUniformLocation(program, name)
+    ;['plate', 'board', 'eyes', 'action', 'gate', 'mouth', 'look', 'left', 'right'].forEach((name, unit) => {
       textures[unit] = gl.createTexture()!
       gl.uniform1i(gl.getUniformLocation(program, name), unit)
     })
-    ;[plate, hands, eyes].forEach((image, unit) => upload(unit, image))
+    ;[plate, board, eyes].forEach((image, unit) => upload(unit, image))
     upload(5, mouth)
     upload(6, look)
+    hands.forEach((image, i) => upload(7 + i, image))
     if (staged) { upload(3, staged.sheet); upload(4, staged.gate) }
   }
   setup()
+  Promise.all([sources.left, sources.right].map(load)).then(images => {
+    if (cancelled()) return
+    hands = images
+    hands.forEach((image, i) => upload(7 + i, image))
+  }, () => {})
   canvas.addEventListener('webglcontextlost', e => e.preventDefault())
   canvas.addEventListener('webglcontextrestored', setup)
 
@@ -263,14 +298,16 @@ export async function createDesk(
     upload(4, next.gate)
   }
 
-  // Relógio da digitação: para no quadro 0 durante uma ação e recomeça de onde a ação devolve as mãos.
-  let typedFrom = 0
-  let key = 0
+  // Quem sorteia as teclas: descansa antes e durante uma ação e recomeça quando ela devolve as mãos.
+  const typist = new Typist()
+  let keys: [number, number] = [-1, -1]
   let clock = 0
   let run: Run | null = null
-  /** Próxima ação da rotina, já na placa, esperando a digitação passar pela pose inicial. */
+  /** Próxima ação da rotina, já na placa, esperando as mãos voltarem ao descanso. */
   let next: { media: Media; begin: () => void } | null = null
   let tapping = false
+  /** Avisa o clique de que os dedos já soltaram as teclas. */
+  let settled: (() => void) | undefined
   const mood = { row: 0, amount: 0 }
   const gaze = { yaw: 0, pitch: 0 }
   // O cabelo chega um pouco depois da cabeça e volta como uma mola.
@@ -294,17 +331,20 @@ export async function createDesk(
       const dt = Math.min(0.1, Math.max(0, time - clock))
       clock = time
       if (!run) {
-        key = keyAt(time - typedFrom)
-        // A ação parte da mesma pose do quadro 0: espera a digitação passar por ele.
-        if (next && !tapping && key === 0) { const { begin } = next; next = null; begin() }
+        if (next && !tapping) typist.rest()
+        else if (!tapping) typist.resume(time)
+        if (hands.length) keys = typist.at(time)
+        // A ação parte das duas mãos em descanso: espera o último toque terminar.
+        if (typist.idle && settled) { settled(); settled = undefined }
+        if (next && !tapping && typist.idle) { const { begin } = next; next = null; begin() }
       }
       if (run) {
         let left = (time - run.since) * 1000 * run.speed
         const at = run.play.findIndex(([, ms]) => (left -= ms) < 0)
         frame = at < 0 ? -1 : run.play[at][0]
-        key = 0
+        keys = [-1, -1]
         if (run.onCue && (at < 0 || at >= run.cue)) { run.onCue(); run.onCue = undefined }
-        if (at < 0) { const { done } = run; run = null; typedFrom = time; done() }
+        if (at < 0) { const { done } = run; run = null; done() }
       }
       const wish = moodAt(time)
       if (mood.amount < 0.02) mood.row = wish.row
@@ -333,7 +373,8 @@ export async function createDesk(
       gl.uniform4f(uniforms.view, view.x, view.y, view.width, view.height)
       gl.uniform2f(uniforms.texel, view.width / canvas.width, view.height / canvas.height)
       gl.uniform1f(uniforms.time, time)
-      gl.uniform1f(uniforms.key, key)
+      gl.uniform2f(uniforms.keys, keys[0], keys[1])
+      gl.uniform1f(uniforms.fine, (view.width / canvas.width) * ART.width < 0.85 ? 1 : 0)
       gl.uniform1f(uniforms.fade, tall ? 1 : 0)
       gl.uniform2f(uniforms.mood, mood.row, mood.amount)
       gl.uniform2f(uniforms.gaze, (gaze.yaw + YAW) / 5, gaze.pitch >= 0 ? 1 - gaze.pitch / UP : 1 - gaze.pitch / 7)
@@ -344,6 +385,7 @@ export async function createDesk(
         const { box, cols, rows } = staged.action
         gl.uniform4f(uniforms.box, box[0], box[1], box[2], box[3])
         gl.uniform4f(uniforms.cell, frame % cols, Math.floor(frame / cols), 1 / cols, 1 / rows)
+        gl.uniform2f(uniforms.grain, staged.sheet.naturalWidth, staged.sheet.naturalHeight)
       }
       gl.uniform1f(uniforms.lid, frame < 0 && time > 1 ? lidAt(time) : 0)
       gl.drawArrays(gl.TRIANGLES, 0, 3)
@@ -373,6 +415,8 @@ export async function createDesk(
         hurry()
         await free
       }
+      typist.rest()
+      if (!typist.idle) await new Promise<void>(free => { settled = free })
       stage(loaded)
       await start(action, action.play.findIndex(([n]) => n === 7), onTouch)
       if (next) stage(next.media)
