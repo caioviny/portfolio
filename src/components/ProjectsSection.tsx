@@ -9,6 +9,7 @@ import ProjectScreen, { slidesOf } from './ProjectScreen'
 import Lightbox from './Lightbox'
 import { documentTop, followPage, leap } from '../lib/leap'
 import { setTone } from '../lib/tone'
+import { Relief } from '../lib/relief'
 import './projects.css'
 
 const LAST = projects.length - 1
@@ -268,8 +269,39 @@ export default function ProjectsSection() {
     `rotateY(${restTurn * (1 - o) + px * (14 - o * 8)}deg) rotateX(${(5 - py * 10) * (1 - o * 0.6) - 2 * o}deg) translateZ(${-radius}px)`)
   const detailsTurn = useTransform([pointerX, pointerY], ([px, py]: number[]) =>
     `rotateY(${px * 7}deg) rotateX(${-py * 5}deg)`)
-  const groundShift = useTransform([position, openAmount], ([p, o]: number[]) =>
-    `rotateX(${64 - o * 14}deg) translate3d(0, ${-p * 46}px, 0)`)
+
+  /* ── Relevo do fundo: em movimento contínuo enquanto a seção está na tela ── */
+  const groundRef = useRef<HTMLCanvasElement>(null)
+  const accent = useRef(project.accent)
+  useEffect(() => { accent.current = project.accent }, [project.accent])
+  useEffect(() => {
+    const canvas = groundRef.current!
+    const relief = Relief.create(canvas)
+    if (!relief) return
+    let frame = 0, last = performance.now(), time = 12, dpr = 1, visible = false
+    const fit = () => {
+      dpr = Math.min(window.devicePixelRatio || 1, canvas.clientWidth < 900 ? 2 : 1.5)
+      canvas.width = Math.round(canvas.clientWidth * dpr)
+      canvas.height = Math.round(canvas.clientHeight * dpr)
+    }
+    const paint = (now: number) => {
+      const dt = Math.min(0.1, (now - last) / 1000)
+      last = now
+      if (!reduceMotion) time += dt
+      relief.draw({ time, dt: reduceMotion ? 1 : dt, accent: accent.current, shift: position.get(), sway: pointerX.get(), open: openAmount.get(), dpr })
+      if (visible) frame = requestAnimationFrame(paint)
+    }
+    const resize = new ResizeObserver(fit)
+    resize.observe(canvas)
+    fit()
+    const seen = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting
+      cancelAnimationFrame(frame)
+      if (visible) { last = performance.now(); frame = requestAnimationFrame(paint) }
+    })
+    seen.observe(canvas)
+    return () => { visible = false; cancelAnimationFrame(frame); resize.disconnect(); seen.disconnect(); relief.dispose() }
+  }, [reduceMotion, position, openAmount, pointerX])
 
   const caption = slide < slides.length ? project.captions?.[slide] : 'Demonstração em vídeo'
   const canZoom = isOpen && slide < slides.length
@@ -290,7 +322,7 @@ export default function ProjectsSection() {
         style={{ '--accent': project.accent } as React.CSSProperties}
         onPointerMove={onPointerMove}
       >
-        <div className="p3-ground" aria-hidden="true"><motion.div style={{ transform: groundShift }} /></div>
+        <canvas ref={groundRef} className="p3-ground" aria-hidden="true" />
 
         {/* Cilindro 3D com as telas */}
         <motion.div className="p3-scene" style={{ x, y, scale, width: size.w, height: size.h, marginLeft: -size.w / 2, marginTop: -size.h / 2 }}>

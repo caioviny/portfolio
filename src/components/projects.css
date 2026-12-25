@@ -14,18 +14,9 @@
   transition: background-color 0.7s ease;
 }
 
-/* Chão: curvas de nível na cor do projeto */
-.p3-ground { position: absolute; inset: 38% -20% -30%; perspective: 900px; pointer-events: none; -webkit-mask-image: linear-gradient(transparent, #000 45%); mask-image: linear-gradient(transparent, #000 45%); }
-.p3-ground > div {
-  position: absolute; inset: -40% -10% -60%;
-  transform-origin: 50% 40%;
-  background: var(--accent);
-  opacity: 0.34;
-  -webkit-mask: url('../assets/fundo/curvas-de-nivel.svg') center / cover;
-  mask: url('../assets/fundo/curvas-de-nivel.svg') center / cover;
-  transition: background-color 0.7s ease, opacity 0.5s;
-}
-.is-open .p3-ground > div { opacity: 0.16; }
+/* Chão: relevo com curvas de nível na cor do projeto, desenhado em lib/relief.ts */
+.p3-ground { position: absolute; left: 0; bottom: 0; width: 100%; height: 66%; pointer-events: none; --calm: linear-gradient(90deg, rgb(0 0 0 / 0.42) 34%, #000 58%); -webkit-mask: linear-gradient(transparent, #000 38%), var(--calm); -webkit-mask-composite: source-in; mask: linear-gradient(transparent, #000 38%), var(--calm); mask-composite: intersect; }
+.is-stacked .p3-ground { --calm: linear-gradient(rgb(0 0 0 / 0.5) 58%, #000 80%); }
 
 /* Cena */
 .p3-scene { position: absolute; left: 0; top: 0; z-index: 1; perspective: 1500px; will-change: transform; }
