@@ -1,102 +1,25 @@
-/* Habilidades: um teclado gigante em 3D. A cor da cena é a da área da tecla escolhida. */
-.kb {
-  --tone: #7C3AED;
-  --ink: #14203B;
-  --kbw: min(1240px, 100vw - 3rem, (100svh - 120px) * 1.75);
-  position: relative;
-  height: 100vh; height: 100svh; min-height: 640px;
-  display: grid; grid-template-rows: minmax(0, 0.92fr) minmax(0, 1.2fr);
-  padding-top: 88px;
-  overflow: hidden;
-  color: var(--ink);
-  background: color-mix(in oklab, var(--tone) 17%, #fff);
-  transition: background-color 0.5s;
-}
+/* Habilidades: lista por área, uma cor só. */
+.sk { display: grid; align-items: center; min-height: 100vh; min-height: 100svh; padding: 88px 0 40px; color: #14203B; background: #F6F8FD; }
+.sk-inner { width: min(1100px, 100% - 2.5rem); margin: 0 auto; }
+.sk h2 { margin: 0 0 1.4rem; font-size: clamp(2rem, 4.2vw, 3.2rem); font-weight: 800; line-height: 1.05; letter-spacing: -0.03em; }
+.sk-row { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 2rem; padding: 0.95rem 0; border-top: 1px solid #DCE3F2; }
+.sk-row h3 { margin: 0; padding-top: 0.28rem; font-size: 1.08rem; font-weight: 700; line-height: 1.3; }
+.sk-row ul { display: flex; flex-wrap: wrap; gap: 0.45rem; margin: 0; padding: 0; list-style: none; }
+.sk-row li { padding: 0.36rem 0.75rem; border-radius: 8px; font: 500 0.95rem/1.3 Inter, sans-serif; color: #0B4FC4; background: #E4EDFF; }
+.sk-row p { margin: 0.5rem 0 0; font-size: 0.95rem; line-height: 1.4; color: #56627D; }
 
-/* Tela: o que a tecla escolhida faz */
-.kb-screen { position: relative; z-index: 2; width: min(1200px, 100% - 3rem); margin: 0 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; perspective: 1000px; }
-.kb-heading { margin: 0; font-size: 1.05rem; font-weight: 600; color: color-mix(in srgb, var(--tone) 72%, var(--ink)); transition: color 0.5s; }
-.kb-hint { margin: 0.2rem 0 1rem; min-height: 1.5em; font: 500 0.9rem/1.5 Inter, sans-serif; color: #55617C; }
-.kb-hint[data-typing] { font: 600 1rem/1.35 var(--mono); color: var(--ink); }
-.kb-hint i { display: inline-block; width: 8px; height: 1em; margin-left: 3px; vertical-align: -2px; background: var(--tone); }
-.kb-show { transform-origin: 50% 100%; width: 100%; }
-.kb-name { margin: 0; font-size: clamp(2.5rem, min(8vw, 13vh), 7rem); font-weight: 800; line-height: 1; letter-spacing: -0.04em; color: color-mix(in srgb, var(--tone) 88%, var(--ink)); text-wrap: balance; }
-.kb-name[data-long] { font-size: clamp(2rem, min(5.4vw, 9vh), 4.6rem); }
-.kb-what { margin: 0.9rem auto 0; max-width: 44ch; font-size: clamp(1rem, 1.5vw, 1.25rem); line-height: 1.5; color: #33405C; text-wrap: balance; }
-.kb-uses, .kb-qualities { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.55rem; margin: 1rem 0 0; padding: 0; list-style: none; font-size: 0.95rem; }
-.kb-uses span { font-weight: 500; color: #475569; }
-.kb-uses button, .kb-qualities li {
-  display: inline-flex; align-items: center; gap: 0.15rem; padding: 0.4rem 0.75rem;
-  border: 0; border-radius: 8px; background: #fff; color: color-mix(in srgb, var(--tone) 80%, var(--ink));
-  font: 600 0.9rem Inter, sans-serif; box-shadow: 0 3px 0 color-mix(in oklab, var(--tone) 42%, #fff);
+/* Notebook com tela baixa */
+@media (min-width: 761px) and (max-height: 780px) {
+  .sk { padding: 74px 0 16px; }
+  .sk h2 { margin-bottom: 0.8rem; font-size: 2.2rem; }
+  .sk-row { padding: 0.55rem 0; }
+  .sk-row li { padding: 0.26rem 0.65rem; font-size: 0.9rem; }
+  .sk-row p { margin-top: 0.3rem; font-size: 0.88rem; }
 }
-.kb-uses button { cursor: pointer; transition: transform 0.12s, box-shadow 0.12s; }
-.kb-uses button:hover { transform: translateY(3px); box-shadow: 0 0 0 #0000; }
-
-/* Teclado */
-.kb-scene { position: relative; z-index: 1; perspective: 1500px; perspective-origin: 50% -20%; display: flex; justify-content: center; align-items: flex-start; }
-.kb-board {
-  --gap: clamp(5px, 0.65vw, 11px);
-  position: relative;
-  width: var(--kbw);
-  padding: calc(var(--gap) * 2);
-  display: grid; gap: var(--gap);
-  transform: rotateX(34deg); transform-origin: 50% 0; transform-style: preserve-3d;
+@media (max-width: 760px) {
+  .sk { padding: 88px 0 48px; }
+  .sk h2 { margin-bottom: 1.1rem; }
+  .sk-row { grid-template-columns: minmax(0, 1fr); gap: 0.6rem; padding: 1rem 0; }
+  .sk-row h3 { padding: 0; }
+  .sk-row p { display: none; }
 }
-.kb-case {
-  position: absolute; inset: 0; border-radius: 26px; transform: translateZ(-14px);
-  background: color-mix(in oklab, var(--tone) 78%, #0B1224);
-  box-shadow: 0 16px 0 color-mix(in oklab, var(--tone) 52%, #0B1224), 0 60px 70px -20px color-mix(in srgb, var(--tone) 70%, #0B1224);
-  transition: background-color 0.5s, box-shadow 0.5s;
-}
-.kb-row { display: grid; gap: var(--gap); transform-style: preserve-3d; }
-.kb-row.is-groups { grid-template-columns: repeat(5, 1fr); }
-.kb-row.is-skills { grid-template-columns: repeat(10, 1fr); }
-.kb-row.is-space { grid-template-columns: 1fr 4fr 1fr; }
-.kb-row.is-space .kb-key { grid-column: 2; }
-
-.kb-key {
-  --depth: 15px;
-  position: relative; min-width: 0; height: clamp(46px, min(6.1vw, 9.4svh), 84px);
-  display: grid; place-items: center; padding: 0 0.3rem;
-  border: 0; border-radius: 12px; cursor: pointer;
-  background: #fff; color: var(--ink);
-  font: 600 clamp(0.6rem, var(--kbw) * 0.0126, 0.98rem)/1.12 Inter, sans-serif; text-align: center;
-  box-shadow: 0 var(--depth) 0 color-mix(in oklab, var(--key) 62%, #fff), 0 calc(var(--depth) + 5px) 9px rgb(8 12 30 / 0.45);
-  transform: translateY(calc(var(--depth) * -1));
-  transition: transform 0.13s cubic-bezier(0.3, 1.6, 0.5, 1), box-shadow 0.13s, background-color 0.25s, color 0.25s, opacity 0.3s;
-  -webkit-tap-highlight-color: transparent; touch-action: manipulation;
-}
-.kb-key span { text-wrap: balance; }
-.kb-key[data-long] { font-size: clamp(0.55rem, var(--kbw) * 0.0109, 0.86rem); letter-spacing: -0.01em; }
-.kb-key.is-group { height: clamp(36px, min(4vw, 6.2svh), 54px); color: #fff; background: var(--key); box-shadow: 0 var(--depth) 0 color-mix(in oklab, var(--key) 66%, #0B1224), 0 calc(var(--depth) + 5px) 9px rgb(8 12 30 / 0.45); --depth: 11px; }
-.kb-key.is-bar { height: clamp(40px, min(4.6vw, 7svh), 62px); }
-
-/* Escolhida: afunda e acende na cor da área */
-.kb-key[data-on], .kb-key[data-lit], .kb-key[aria-pressed='true'] { color: #fff; background: var(--key); box-shadow: 0 var(--depth) 0 color-mix(in oklab, var(--key) 62%, #0B1224), 0 calc(var(--depth) + 5px) 9px rgb(8 12 30 / 0.45); }
-.kb-key[data-on], .kb-key.is-group[aria-pressed='true'] { --depth: 5px; }
-.kb-key[data-down], .kb-key:active { --depth: 1px; }
-.kb-key[data-dim] { opacity: 0.45; }
-.kb-key:focus-visible { outline: 3px solid #fff; outline-offset: 2px; border-radius: 12px; }
-
-/* Chegada: as teclas caem no lugar, da esquerda para a direita */
-.kb:not([data-arrived]) .kb-key { opacity: 0; transform: translateY(-260px); }
-.kb[data-arrived] .kb-key { animation: kb-drop 0.55s cubic-bezier(0.3, 1.35, 0.5, 1) backwards; animation-delay: calc(var(--i) * 38ms); }
-@keyframes kb-drop { from { opacity: 0; transform: translateY(-260px); } 40% { opacity: 1; } }
-
-@media (max-width: 860px) {
-  .kb { height: auto; min-height: 100svh; grid-template-rows: auto auto; gap: 1.5rem; padding: 92px 0 60px; }
-  .kb-screen { min-height: 250px; justify-content: flex-start; }
-  .kb-name { font-size: clamp(2.3rem, 12vw, 4rem); }
-  .kb-scene { perspective: 1100px; }
-  .kb-board { --gap: 7px; width: calc(100% - 1.5rem); max-width: 640px; transform: rotateX(18deg) !important; }
-  .kb-row.is-groups { grid-template-columns: repeat(3, 1fr); row-gap: 14px; }
-  .kb-row.is-skills { grid-template-columns: repeat(4, 1fr); row-gap: 13px; }
-  .kb-row.is-space { grid-template-columns: 1fr; margin-top: 4px; }
-  .kb-row.is-space .kb-key { grid-column: 1; }
-  .kb-key { --depth: 9px; height: 48px; font-size: 0.74rem; border-radius: 10px; }
-  .kb-key.is-group { --depth: 8px; height: 40px; font-size: 0.78rem; }
-  .kb-key[data-long] { font-size: 0.64rem; }
-  .kb-name[data-long] { font-size: clamp(1.8rem, 9vw, 3rem); }
-}
-@media (prefers-reduced-motion: reduce) { .kb[data-arrived] .kb-key { animation: none; } .kb, .kb-key, .kb-case { transition: none; } }
