@@ -91,6 +91,7 @@
 .run-nav button { width: 44px; height: 42px; display: grid; place-items: center; border: 0; border-radius: 10px; cursor: pointer; color: #14203B; background: #fff; box-shadow: 0 5px 0 color-mix(in oklab, var(--tone) 55%, #fff); transition: transform 0.12s, box-shadow 0.12s; }
 .run-nav button:hover { transform: translateY(2px); box-shadow: 0 3px 0 color-mix(in oklab, var(--tone) 55%, #fff); }
 .run-nav button:active { transform: translateY(5px); box-shadow: none; }
+.run-nav .run-nav-play { display: none; }
 
 /* Notebook com tela baixa */
 @media (min-width: 901px) and (max-height: 750px) {
@@ -108,16 +109,15 @@
 }
 @media (max-width: 900px) {
   .run { padding: 88px 0 48px; }
-  .run-stage { grid-template-columns: minmax(0, 1fr); gap: 2rem; margin-top: 1.2rem; }
-  .run-right { order: -1; padding-top: 4.6rem; gap: 1.8rem; }
+  .run-stage { grid-template-columns: minmax(0, 1fr); margin-top: 1.2rem; }
+  .run-left { display: none; } /* repetiria os cartões logo abaixo deles */
+  .run-nav .run-nav-play { display: grid; }
+  .run-right { padding-top: 4.6rem; gap: 1.8rem; }
   .run-deck { width: calc(100% - 52px); min-width: 0; max-width: 430px; margin-right: 46px; aspect-ratio: auto; height: 268px; }
   .run-filters { flex-wrap: nowrap; overflow-x: auto; margin-inline: -1.25rem; padding: 0 1.25rem 8px; scrollbar-width: none; }
   .run-filters button { flex-shrink: 0; }
-  .run-lines { max-height: 300px; }
-  .run-line code { font-size: 0.8rem; }
   .paper-what { font-size: 0.94rem; }
   .paper-seal { width: 60px; }
   .paper dl { padding-right: 70px; }
-  .run-editor { transform: none !important; }
 }
 @media (prefers-reduced-motion: reduce) { .run, .run-floor i, .run-editor { transition: none; } .paper-seal g { animation: none !important; } }

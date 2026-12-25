@@ -159,6 +159,10 @@ export default function CertificationsSection() {
                 <button onClick={() => pick(at - 1)} aria-label="Certificado anterior"><ChevronLeft size={20} /></button>
                 <span aria-live="polite">{at + 1} de {list.length}</span>
                 <button onClick={() => pick(at + 1)} aria-label="Próximo certificado"><ChevronRight size={20} /></button>
+                {/* No celular a janela de código não aparece; o controle dela fica aqui. */}
+                <button className="run-nav-play" onClick={() => setPlaying(v => !v)} aria-label={playing ? 'Pausar' : 'Passar sozinho'}>
+                  {playing ? <Pause size={17} fill="currentColor" aria-hidden="true" /> : <Play size={17} fill="currentColor" aria-hidden="true" />}
+                </button>
               </div>
             )}
           </div>
