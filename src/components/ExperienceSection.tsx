@@ -56,6 +56,8 @@ const LIVE_H = [511, 614, 614, 614]
 /** Onde a mão encosta na legenda, em metros a partir de quem corre: ao lado (computador) e no alto (celular). */
 const HAND_SIDE = [[-0.66, 1.17], [-0.8, 1.39], [-0.84, 1.47], [-0.86, 1.5]]
 const HAND_UP = [[-0.21, 1.325], [-0.22, 1.67], [-0.23, 1.75], [-0.24, 1.785]]
+/** Cabeça parada de cada fase: x e altura do centro, e raio do cabelo, em metros. */
+const CROWN = [[0.05, 1.34, 0.085], [0.06, 1.7, 0.1], [0.06, 1.7, 0.1], [0.06, 1.7, 0.1]]
 /** Centro do corpo dentro do quadro. */
 const BODY = 0.53
 const openProject = (id: string) => window.dispatchEvent(new CustomEvent('abrir-projeto', { detail: id }))
@@ -302,7 +304,7 @@ export default function ExperienceSection() {
       }
       const bent = alive?.draw(plate, key, W, H, {
         ground: GROUND, metres: HEIGHT / PERSON, scale, tall: TALL[i] / GROWTH[i],
-        time: Math.max(0, (last - aliveSince) / 1000), amount: moment ? smooth(0, 1.4, (last - aliveSince) / 1000) : 0,
+        time: Math.max(0, (last - aliveSince) / 1000), amount: moment ? smooth(0, 1.4, (last - aliveSince) / 1000) : 0, crown: CROWN[i],
       })
       if (bent) ctx.drawImage(bent, 0, 0)
       else ctx.drawImage(plate, dx, dy, dw, dh)

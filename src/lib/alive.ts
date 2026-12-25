@@ -1,5 +1,5 @@
 /**
- * Movimento contínuo de quem está parado: respira, balança de leve e mexe a cabeça.
+ * Movimento contínuo de quem está parado: respira, balança de leve, mexe a cabeça e o cabelo.
  * Em vez de trocar de quadro, entorta uma única imagem nítida na placa de vídeo, em frações de pixel.
  */
 const VERTEX = 'attribute vec2 a; void main() { gl_Position = vec4(a, 0.0, 1.0); }'
@@ -8,6 +8,7 @@ precision highp float;
 uniform sampler2D plate;
 uniform vec2 size;
 uniform float ground, metres, scale, tall, time, amount;
+uniform vec3 crown; // centro da cabeça e raio do cabelo, em metros
 
 vec2 bend(vec2 p) {
   float aspect = size.x / size.y;
@@ -21,6 +22,14 @@ vec2 bend(vec2 p) {
   float head = smoothstep(0.84, 0.895, y) * (1.0 - smoothstep(0.14, 0.2, side));
   float turn = 0.026 * sin(time * 0.62) + 0.009 * sin(time * 1.37);
   d += head * turn * vec2(Y - 0.85 * tall, -X);
+  // cabelo: a raiz fica presa e as pontas ondulam, cada cacho no seu tempo
+  vec2 q = (vec2(X, Y) - crown.xy) / crown.z;
+  float r = length(q);
+  float w = smoothstep(0.62, 1.02, r) * (1.0 - smoothstep(1.3, 1.6, r)) * smoothstep(-0.30, 0.10, q.y);
+  float gust = 0.62 + 0.38 * sin(time * 0.47) * sin(time * 0.81 + 1.3);
+  d += w * gust * 0.0042 * vec2(
+    0.62 * sin(time * 1.6 + q.y * 3.6 + q.x * 1.4) + 0.38 * sin(time * 2.8 + q.x * 7.0 - q.y * 5.0),
+    0.5 * sin(time * 1.95 + q.x * 5.0 + 0.8));
   d *= amount;
   return p - vec2(d.x / (metres * aspect), -d.y / metres);
 }
@@ -36,7 +45,7 @@ void main() {
   gl_FragColor = 0.25 * (take(f + vec2(-0.25, -0.25)) + take(f + vec2(0.25, -0.25)) + take(f + vec2(-0.25, 0.25)) + take(f + vec2(0.25, 0.25)));
 }`
 
-export interface Bend { ground: number; metres: number; scale: number; tall: number; time: number; amount: number }
+export interface Bend { ground: number; metres: number; scale: number; tall: number; time: number; amount: number; crown: number[] }
 
 export class Alive {
   private canvas: HTMLCanvasElement
@@ -74,7 +83,7 @@ export class Alive {
     for (const side of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, side, gl.CLAMP_TO_EDGE)
     for (const f of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, f, gl.LINEAR)
     const alive = new Alive(canvas, gl)
-    for (const name of ['size', 'ground', 'metres', 'scale', 'tall', 'time', 'amount']) alive.at[name] = gl.getUniformLocation(program, name)
+    for (const name of ['size', 'ground', 'metres', 'scale', 'tall', 'time', 'amount', 'crown']) alive.at[name] = gl.getUniformLocation(program, name)
     return alive
   }
 
@@ -90,6 +99,7 @@ export class Alive {
     }
     gl.uniform2f(this.at.size, width, height)
     for (const name of ['ground', 'metres', 'scale', 'tall', 'time', 'amount'] as const) gl.uniform1f(this.at[name], bend[name])
+    gl.uniform3f(this.at.crown, bend.crown[0], bend.crown[1], bend.crown[2])
     gl.drawArrays(gl.TRIANGLES, 0, 3)
     return canvas
   }

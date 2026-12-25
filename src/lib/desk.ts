@@ -7,13 +7,16 @@ export const ART = { width: 2400, height: 1350, hair: 308, desk: 1066 }
 const HANDS = [864, 864, 672, 378]
 const EYES = [1032, 405, 336, 180]
 const MOUTH = [1032, 445, 336, 200]
+/** Olhar: 7 direções na horizontal (graus) por 4 na vertical, já renderizadas; entre uma e outra, mistura as vizinhas. */
+const LOOK = [1092, 446, 220, 68]
+const YAW = 15, UP = 6, DOWN = 14
 const TILES = [4, 3]
 
 /**
  * Ações que ele faz de tempos em tempos. Cada uma tem uma folha de quadros (só do que se mexe) e uma máscara
  * que diz onde ela vale; no resto continua a imagem nítida da mesa. `play` é a lista de [quadro, duração em ms].
  */
-export interface Action { sheet: string; gate: string; box: number[]; cols: number; rows: number; play: [number, number][] }
+export interface Action { sheet: string; gate: string; box: number[]; cols: number; rows: number; play: [number, number][]; head?: HeadPath }
 
 const range = (from: number, to: number) => Array.from({ length: Math.abs(to - from) + 1 }, (_, i) => from + i * Math.sign(to - from || 1))
 const beat = (frames: number[], ms: number) => frames.map((frame): [number, number] => [frame, ms])
@@ -31,7 +34,9 @@ const vec4 = (r: number[]) => `vec4(${r.map(n => n.toFixed(1)).join(', ')})`
 const FRAGMENT = `
 precision highp float;
 varying vec2 v;
-uniform sampler2D plate, hands, eyes, action, gate, mouth;
+uniform sampler2D plate, hands, eyes, action, gate, mouth, look;
+uniform vec2 gaze, sway;
+uniform vec3 crown;
 uniform vec2 mood;
 uniform vec4 box, cell;
 uniform float acting;
@@ -42,6 +47,29 @@ const vec2 ART = vec2(${ART.width}.0, ${ART.height}.0);
 const vec4 H = ${vec4(HANDS)};
 const vec4 E = ${vec4(EYES)};
 const vec4 M = ${vec4(MOUTH)};
+const vec4 L = ${vec4(LOOK)};
+
+vec4 glance(vec2 cell, vec2 m) {
+  cell = clamp(cell, vec2(0.0), vec2(6.0, 3.0));
+  return texture2D(look, (cell + clamp(m, 0.012, 0.988)) / vec2(7.0, 4.0));
+}
+/** Cabelo solto: só a parte de fora da cabeça ondula, e a raiz fica presa. O centro acompanha a cabeça em cada quadro. */
+vec2 hair(vec2 p) {
+  float c = cos(crown.z), s = sin(crown.z);
+  vec2 q = p - crown.xy;
+  q = vec2(c * q.x + s * q.y, c * q.y - s * q.x);
+  float r = length((q - vec2(0.0, -44.0)) / vec2(106.0, 124.0));
+  float w = smoothstep(0.66, 1.06, r) * (1.0 - smoothstep(1.3, 1.65, r)) * (1.0 - smoothstep(-34.0, 6.0, q.y));
+  float lock = exp(-pow((q.x + 41.0) / 13.0, 2.0)) * smoothstep(-92.0, -52.0, q.y) * (1.0 - smoothstep(-46.0, -36.0, q.y));
+  if (w + lock < 0.004) return vec2(0.0);
+  float gust = 0.62 + 0.38 * sin(time * 0.47) * sin(time * 0.81 + 1.3);
+  vec2 d = vec2(
+    0.62 * sin(time * 1.55 + q.y * 0.036 + q.x * 0.014) + 0.38 * sin(time * 2.7 + q.x * 0.075 - q.y * 0.055),
+    0.55 * sin(time * 1.9 + q.x * 0.052 + 0.8)) * 2.6 * gust * w;
+  d += sway * w;
+  d.x += lock * (1.9 * gust * sin(time * 1.25 + 0.6) + sway.x * 0.6);
+  return vec2(c * d.x - s * d.y, s * d.x + c * d.y);
+}
 
 vec4 still(vec2 p) {
   vec2 h = (p - H.xy) / H.zw;
@@ -53,6 +81,12 @@ vec4 still(vec2 p) {
   vec2 m = (p - M.xy) / M.zw;
   if (mood.y > 0.004 && m.x > 0.0 && m.y > 0.0 && m.x < 1.0 && m.y < 1.0) {
     vec4 l = texture2D(mouth, vec2(m.x, (mood.x + m.y) / 4.0)) * mood.y;
+    c = c * (1.0 - l.a) + l;
+  }
+  vec2 g = (p - L.xy) / L.zw;
+  if (g.x > 0.0 && g.y > 0.0 && g.x < 1.0 && g.y < 1.0) {
+    vec2 at = floor(gaze), f = gaze - at;
+    vec4 l = mix(mix(glance(at, g), glance(at + vec2(1.0, 0.0), g), f.x), mix(glance(at + vec2(0.0, 1.0), g), glance(at + 1.0, g), f.x), f.y);
     c = c * (1.0 - l.a) + l;
   }
   vec2 e = (p - E.xy) / E.zw;
@@ -76,6 +110,7 @@ vec4 art(vec2 u) {
   d += head * turn * vec2(Z - 1.15, -X);
   u -= vec2(d.x * 1057.0, -d.y * 1057.0) / ART;
   p = u * ART;
+  p -= hair(p);
 
   vec4 c = still(p);
   if (acting > 0.5) {
@@ -128,15 +163,31 @@ function moodAt(time: number) {
   return { row: MOODS[Math.floor(time / 5.3) % MOODS.length], amount: ease(0.7, 1.15, at) * (1 - ease(3, 3.7, at)) }
 }
 
+/** Para onde ele olha enquanto trabalha: [horizontal, vertical, segundos]. Quase sempre para quem está na página. */
+const GLANCES: [number, number, number][] = [
+  [0, 0, 2.6], [1, -13, 1], [0, 0, 1.9], [13, -8, 1.2], [0, 0, 2.3], [-4, -12, 0.8], [-13, -8, 1], [0, 0, 2.8], [5, 4, 0.7], [0, 0, 1.5], [2, -13, 1.1],
+]
+const GLANCES_LENGTH = GLANCES.reduce((sum, [, , s]) => sum + s, 0)
+function glanceAt(time: number) {
+  let at = time % GLANCES_LENGTH
+  const [yaw, pitch] = GLANCES.find(([, , s]) => (at -= s) < 0) ?? GLANCES[0]
+  // o olho nunca fica totalmente parado: pequenos ajustes a cada meio segundo, mais ou menos
+  const step = Math.floor(time * 1.7)
+  return [yaw + 1.1 * Math.sin(step * 12.9), pitch + 0.7 * Math.sin(step * 7.3)]
+}
+
+/** Posição da cabeça (x, y, inclinação) na capa parada e em cada quadro das ações. */
+export type HeadPath = number[][]
+
 interface Media { action: Action; sheet: HTMLImageElement; gate: HTMLImageElement }
 interface Run { play: Action['play']; since: number; speed: number; cue: number; onCue?: () => void; done: () => void }
 
 export async function createDesk(
   canvas: HTMLCanvasElement,
-  sources: { plate: string; hands: string; eyes: string; mouth: string },
+  sources: { plate: string; hands: string; eyes: string; mouth: string; look: string; head: number[] },
   cancelled = () => false,
 ) {
-  const [plate, hands, eyes, mouth] = await Promise.all([sources.plate, sources.hands, sources.eyes, sources.mouth].map(load))
+  const [plate, hands, eyes, mouth, look] = await Promise.all([sources.plate, sources.hands, sources.eyes, sources.mouth, sources.look].map(load))
   if (cancelled()) return null
   const gl = canvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false })
 
@@ -185,13 +236,14 @@ export async function createDesk(
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
     gl.enableVertexAttribArray(0)
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
-    for (const name of ['view', 'texel', 'time', 'lid', 'key', 'fade', 'box', 'cell', 'acting', 'mood']) uniforms[name] = gl.getUniformLocation(program, name)
-    ;['plate', 'hands', 'eyes', 'action', 'gate', 'mouth'].forEach((name, unit) => {
+    for (const name of ['view', 'texel', 'time', 'lid', 'key', 'fade', 'box', 'cell', 'acting', 'mood', 'gaze', 'sway', 'crown']) uniforms[name] = gl.getUniformLocation(program, name)
+    ;['plate', 'hands', 'eyes', 'action', 'gate', 'mouth', 'look'].forEach((name, unit) => {
       textures[unit] = gl.createTexture()!
       gl.uniform1i(gl.getUniformLocation(program, name), unit)
     })
     ;[plate, hands, eyes].forEach((image, unit) => upload(unit, image))
     upload(5, mouth)
+    upload(6, look)
     if (staged) { upload(3, staged.sheet); upload(4, staged.gate) }
   }
   setup()
@@ -220,6 +272,9 @@ export async function createDesk(
   let next: { media: Media; begin: () => void } | null = null
   let tapping = false
   const mood = { row: 0, amount: 0 }
+  const gaze = { yaw: 0, pitch: 0 }
+  // O cabelo chega um pouco depois da cabeça e volta como uma mola.
+  const lag = { x: sources.head[0], y: sources.head[1], vx: 0, vy: 0 }
 
   const start = (action: Action, cue = -1, onCue?: () => void) => new Promise<void>(done => {
     run = { play: action.play, since: clock, speed: 1, cue, onCue, done }
@@ -234,7 +289,8 @@ export async function createDesk(
   }
 
   return {
-    render(view: DeskView, time: number, tall = false) {
+    /** `watch`: ponto da arte que ele acompanha com os olhos (o cursor), quando houver. */
+    render(view: DeskView, time: number, tall = false, watch: { x: number; y: number } | null = null) {
       const dt = Math.min(0.1, Math.max(0, time - clock))
       clock = time
       if (!run) {
@@ -255,6 +311,22 @@ export async function createDesk(
       const target = run || tapping || mood.row !== wish.row ? 0 : wish.amount
       mood.amount += (target - mood.amount) * Math.min(1, dt * 11)
 
+      const still = sources.head
+      const pose = frame >= 0 ? staged?.action.head?.[frame] ?? still : still
+      const angle = (px: number, reach: number) => Math.atan2(px / 1057, reach) * 57.3
+      const [yaw, pitch] = run || tapping ? [0, 0] : watch ? [angle(watch.x - still[0], 0.75), -angle(watch.y - still[1], 0.75)] : glanceAt(time)
+      const jump = 1 - Math.exp(-dt * (watch ? 16 : 42)) // olhada rápida, como a de verdade
+      gaze.yaw += (Math.max(-YAW, Math.min(YAW, yaw)) - gaze.yaw) * jump
+      gaze.pitch += (Math.max(-DOWN, Math.min(UP, pitch)) - gaze.pitch) * jump
+      for (let left = dt; left > 0; left -= 1 / 120) {
+        const h = Math.min(left, 1 / 120)
+        lag.vx += ((pose[0] - lag.x) * 210 - lag.vx * 13) * h
+        lag.vy += ((pose[1] - lag.y) * 210 - lag.vy * 13) * h
+        lag.x += lag.vx * h
+        lag.y += lag.vy * h
+      }
+      const swing = (v: number) => 6 * Math.tanh(v / 12)
+
       gl.viewport(0, 0, canvas.width, canvas.height)
       gl.clearColor(0, 0, 0, 0)
       gl.clear(gl.COLOR_BUFFER_BIT)
@@ -264,6 +336,9 @@ export async function createDesk(
       gl.uniform1f(uniforms.key, key)
       gl.uniform1f(uniforms.fade, tall ? 1 : 0)
       gl.uniform2f(uniforms.mood, mood.row, mood.amount)
+      gl.uniform2f(uniforms.gaze, (gaze.yaw + YAW) / 5, gaze.pitch >= 0 ? 1 - gaze.pitch / UP : 1 - gaze.pitch / 7)
+      gl.uniform2f(uniforms.sway, swing(lag.x - pose[0]), swing(lag.y - pose[1]))
+      gl.uniform3f(uniforms.crown, pose[0], pose[1], pose[2])
       gl.uniform1f(uniforms.acting, frame >= 0 ? 1 : 0)
       if (frame >= 0 && staged) {
         const { box, cols, rows } = staged.action

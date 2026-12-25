@@ -7,11 +7,14 @@ import plate from '../assets/capa/mesa.webp'
 import hands from '../assets/capa/maos.webp'
 import eyes from '../assets/capa/pisca.webp'
 import mouth from '../assets/capa/boca.webp'
+import look from '../assets/capa/olhar.webp'
+import heads from '../assets/capa/cabeca.json'
 import './hero.css'
 
 const art = import.meta.glob<string>('../assets/capa/acao-*.webp', { eager: true, query: '?url', import: 'default' })
 const action = (name: string, play: Action['play'], box: number[], cols: number, rows: number): Action => ({
   sheet: art[`../assets/capa/acao-${name}.webp`], gate: art[`../assets/capa/acao-${name}-area.webp`], play, box, cols, rows,
+  head: (heads as Record<string, unknown>)[name] as number[][] | undefined,
 })
 const WAVE = action('aceno', PLAY.wave, [608, 188, 772, 1064], 4, 4)
 const ROUTINE = [
@@ -55,7 +58,7 @@ export default function HeroSection() {
     const veils = section.querySelectorAll<HTMLElement>('.hero-veil')
     const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     const view = { x: 0, y: 0, width: 1, height: 1 }
-    const pointer = { x: 0, y: 0, sx: 0, sy: 0 }
+    const pointer = { x: 0, y: 0, sx: 0, sy: 0, px: 0, py: 0, moved: -1e9 }
     let desk: Awaited<ReturnType<typeof createDesk>> | null = null
     let frame = 0
     let visible = true
@@ -112,7 +115,14 @@ export default function HeroSection() {
       pointer.sx += (pointer.x - pointer.sx) * 0.06
       pointer.sy += (pointer.y - pointer.sy) * 0.06
       name.style.transform = `translate(${-pointer.sx * 34}px, ${-pointer.sy * 16}px)`
-      desk?.render({ ...view, x: view.x - pointer.sx * 0.008, y: view.y - pointer.sy * 0.004 }, now / 1000, section.classList.contains('is-tall'))
+      // Enquanto o cursor se mexe, ele acompanha com os olhos.
+      const watching = now - pointer.moved < 1600
+      const stage = watching ? section.getBoundingClientRect() : null
+      const watch = stage && {
+        x: (view.x + ((pointer.px - stage.left) / stage.width) * view.width) * ART.width,
+        y: (view.y + ((pointer.py - stage.top) / stage.height) * view.height) * ART.height,
+      }
+      desk?.render({ ...view, x: view.x - pointer.sx * 0.008, y: view.y - pointer.sy * 0.004 }, now / 1000, section.classList.contains('is-tall'), watch)
     }
     /** O alcance em que o dedo cai dentro do botão, se houver. */
     const reachFor = (button: HTMLElement) => {
@@ -137,6 +147,9 @@ export default function HeroSection() {
       if (e.pointerType !== 'mouse' || calm) return
       pointer.x = e.clientX / window.innerWidth - 0.5
       pointer.y = e.clientY / window.innerHeight - 0.5
+      pointer.px = e.clientX
+      pointer.py = e.clientY
+      pointer.moved = performance.now()
     }
 
     const resize = new ResizeObserver(layout)
@@ -154,7 +167,7 @@ export default function HeroSection() {
       for (let i = 0; !gone && ROUTINE.length; i++) await stage.perform(ROUTINE[i % ROUTINE.length], wait(PAUSE))
     }
 
-    createDesk(canvas, { plate, hands, eyes, mouth }, () => gone).then(stage => {
+    createDesk(canvas, { plate, hands, eyes, mouth, look, head: heads.parado }, () => gone).then(stage => {
       if (gone || !stage) return
       desk = stage
       draw(0)

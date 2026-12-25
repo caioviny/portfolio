@@ -112,6 +112,16 @@
   .xp-hint { left: 50%; bottom: 72px; transform: translateX(-50%); }
   .xp-line { left: 16px; right: 16px; bottom: 14px; }
 }
+/* celular baixinho: o texto encolhe para não encostar no "Ler mais" nem no personagem */
+@media (max-width: 899px) and (orientation: portrait) and (max-height: 700px) {
+  .xp-text { top: 64px; }
+  .xp-text .xp-role { margin-top: 0.1rem; font-size: 1.4rem; line-height: 1.12; }
+  .xp-text .xp-company { margin-top: 0.25rem; font-size: 0.82rem; line-height: 1.3; }
+  .xp-tags { margin-top: 0.5rem; gap: 0.4rem 0.3rem; }
+  .xp-tags span, .xp-tags button { min-height: 30px; padding: 0 0.42rem; font-size: 0.73rem; box-shadow: 0 3px 0 color-mix(in srgb, var(--earth) 80%, #fff); }
+  .xp-tags button { padding-right: 0.15rem; }
+}
+
 @media (max-height: 540px) {
   .xp-heading, .xp-summary { display: none; }
   .xp-story { font-size: 0.82rem; line-height: 1.4; }

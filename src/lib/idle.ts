@@ -1,10 +1,12 @@
-/** Roteiro do personagem parado: descansa e pisca, dá um tchau e, depois de um tempo, toma um café. */
+/** Roteiro do personagem parado: descansa, pisca, olha em volta, dá um tchau e, depois de um tempo, toma um café. */
 export type Sheet = 'still' | 'live' | 'coffee' | 'gesture'
 interface Step { at: number; sheet: Sheet; frame: number }
 export interface Script { steps: Step[]; calm: number; intro: number; length: number }
 
 // folha "live": 0 piscada, 1-16 levanta a mão, 17-28 balança
 const BLINK = 0, RAISE = 1, RAISED = 16, SWING = 17, SWUNG = 28
+// 29 olha para a legenda, 30 para o cenário, 31 olhos a meio caminho, 32 pensa um instante
+const LEGEND = 29, SCENE = 30, HALF = 31, AWAY = 32
 // folha "coffee": 0-5 mão às costas, 6-11 mostra a caneca, 12-20 bebe
 const BEHIND = 5, SHOWN = 11, MOUTH = 20
 
@@ -18,11 +20,14 @@ export function idleScript(coffee: boolean, wave: boolean): Script {
   let at = 0
   const add = (sheet: Sheet, frame: number, time: number) => { steps.push({ at, sheet, frame }); at += time }
   const play = (sheet: Sheet, frames: number[], fps: number) => frames.forEach(f => add(sheet, f, 1 / fps))
-  const blink = () => add('live', BLINK, 0.12)
+  const blink = () => { add('live', HALF, 0.045); add('live', BLINK, 0.075); add('live', HALF, 0.06) }
+  const look = (frame: number, time: number) => add('live', frame, time)
   const rest = () => {
-    add('still', 0, 2.4); blink()
-    add('still', 0, 3.1); blink()
+    add('still', 0, 1.7); blink()
+    look(LEGEND, 1.1); add('still', 0, 1.6); blink()
     add('still', 0, 0.16); blink()
+    look(SCENE, 0.9); add('still', 0, 1.8)
+    look(AWAY, 0.8); blink()
     add('still', 0, 1.2)
   }
   const hello = () => {
