@@ -7,6 +7,7 @@ import tela05_seeplace from '../assets/seeplace/tela-05.webp'
 import tela06_seeplace from '../assets/seeplace/tela-06.webp'
 import tela07_seeplace from '../assets/seeplace/tela-07.webp'
 import video_seeplace from '../assets/seeplace/demo.mp4'
+import video_rankea from '../assets/rankea/demo.mp4'
 
 import homeImg_jwear from '../assets/jwear/home.png'
 import Session2_jwear from '../assets/jwear/img_02.png'
@@ -122,14 +123,10 @@ export const projects: Project[] = [
     technologies: ['React', 'TypeScript', 'Supabase', 'Capacitor (Android)', 'Framer Motion', 'PWA'],
     images: screensOf('rankea'),
     captions: [
-      'Início com as listas da pessoa',
-      'Tier list: arraste cada item para a sua categoria',
-      'Lista em grade, ordenada pela nota',
-      'Modo duelo: escolha entre dois e o ranking se monta',
-      'Detalhe do item, com uma nota para cada critério',
-      'Imagem pronta para publicar nos Stories',
-      'Tema escuro',
+      'Stories, lista em grade e início',
+      'Tier list, jogos e comunidade',
     ],
+    video: video_rankea,
     features: [
       'Listas de qualquer assunto, com foto, notas e campos personalizados',
       'Visualização em grade ou em tier list, com arrastar e soltar',
@@ -138,7 +135,6 @@ export const projects: Project[] = [
       'Comunidade para publicar listas, curtir e comentar',
       'Funciona offline, com backup e temas claro e escuro',
     ],
-    isMobile: true,
   },
   {
     id: 'jwear',

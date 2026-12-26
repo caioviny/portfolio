@@ -29,7 +29,7 @@
 .p3-shot { position: absolute; inset: 0; }
 .p3-face img.is-whole { object-fit: contain; object-position: center; }
 .p3-face img.p3-shot-back { filter: blur(22px) saturate(1.1); transform: scale(1.15); }
-.p3-face video { object-fit: contain; background: var(--ink); }
+.p3-face video { object-fit: contain; background: #0B0B0C; }
 .p3-fog { position: absolute; inset: 0; pointer-events: none; background: color-mix(in srgb, var(--accent) 22%, #fff); transition: background-color 0.7s; }
 .p3-slab { background: color-mix(in srgb, var(--accent) 72%, #0F172A); }
 .p3-slab:last-of-type { box-shadow: 0 40px 70px -20px color-mix(in srgb, var(--accent) 60%, transparent); }
