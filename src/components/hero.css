@@ -1,10 +1,10 @@
-.hero { position: relative; height: 100vh; height: 100svh; min-height: 560px; overflow: hidden; background: var(--gradient-hero); color: #14203B; }
+.hero { touch-action: pan-y; -webkit-touch-callout: none; position: relative; height: 100vh; height: 100svh; min-height: 560px; overflow: hidden; background: var(--gradient-hero); color: #14203B; }
 .hero-field { position: absolute; inset: 0; opacity: 0.5; pointer-events: none; }
 /* Clareia só o código do fundo atrás dos textos, por baixo do nome e da mesa. */
 .hero-veil { position: absolute; z-index: 0; border-radius: 40px; background: #F1F7FF; opacity: 0.9; filter: blur(16px); pointer-events: none; }
 .hero.is-tall .hero-veil { background: #F1F2F6; }
 .hero.is-tall .hero-veil + .hero-veil { display: none; }
-.hero-name { position: absolute; left: 0; right: 0; margin: 0; z-index: 1; text-align: center; white-space: nowrap; font: 800 var(--name)/0.95 Poppins, sans-serif; letter-spacing: -0.035em; }
+.hero-name { -webkit-user-select: none; user-select: none; position: absolute; left: 0; right: 0; margin: 0; z-index: 1; text-align: center; white-space: nowrap; font: 800 var(--name)/0.95 Poppins, sans-serif; letter-spacing: -0.035em; }
 .hero-name small { display: block; margin-bottom: 0.35em; font: 600 max(1.05rem, calc(var(--name) * 0.13))/1.2 Poppins, sans-serif; letter-spacing: 0; }
 .hero-name i { display: inline-block; font-style: normal; color: var(--c); animation: hero-letter 0.9s cubic-bezier(0.2, 1.2, 0.35, 1) backwards; animation-delay: var(--d); transition: transform 0.35s cubic-bezier(0.2, 1.8, 0.4, 1); }
 .hero-name i:hover { transform: translateY(-5%) rotate(var(--r)); }
@@ -38,3 +38,6 @@
   .hero-name i, .hero-text { animation: none; }
   .hero-name i, .hero-desk { transition: none; }
 }
+
+/* No celular, segurar o dedo na capa mexe nele em vez de selecionar texto. */
+@media (pointer: coarse) { .hero { -webkit-user-select: none; user-select: none; } }

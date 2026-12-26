@@ -4,6 +4,8 @@
  */
 import { Typist, type Pose } from './typing'
 import { MouseHand } from './mouse'
+import { HAIR, MAP, SHIRT, SLOPE, type Patch } from './fabric'
+import { Play, SCREEN_MAP, type Zone } from './play'
 
 export const ART = { width: 2400, height: 1350, hair: 308, desk: 1066 }
 // Recortes dentro da arte, em pixels: x, y, largura, altura.
@@ -20,6 +22,12 @@ const MOUTH = [1032, 445, 336, 200]
 const LOOK = [1092, 446, 220, 68]
 const YAW = 15, UP = 6, DOWN = 14
 const TILES = [8, 6]
+/** Folha com o que se solta da mesa: o recorte de cada peça e a mesa sem ela. Caixa na arte e lugar na folha. */
+const LOOSE = [700, 845]
+const SHEET_BOX = [40, 1150, 700, 160], CUP_BOX = [1650, 1050, 210, 195], POT_BOX = [20, 830, 270, 330]
+/** Malhas do tecido, do cabelo e do mapa, empilhadas em uma textura só. */
+const FIELD = [64, 100]
+const ROWS = { shirt: 0, hair: 57, map: 82 }
 
 /**
  * Ações que ele faz de tempos em tempos. Cada uma tem uma folha de quadros (só do que se mexe) e uma máscara
@@ -41,10 +49,11 @@ export const PLAY = {
 
 const VERTEX = 'attribute vec2 a; varying vec2 v; void main() { v = vec2(a.x * 0.5 + 0.5, 0.5 - a.y * 0.5); gl_Position = vec4(a, 0.0, 1.0); }'
 const vec4 = (r: number[]) => `vec4(${r.map(n => n.toFixed(1)).join(', ')})`
+const mesh = (at: Patch, row: number) => `knit(p, ${vec4([at.x, at.y, at.step, row])}, vec2(${at.cols}.0, ${at.rows}.0))`
 const FRAGMENT = `
 precision highp float;
 varying vec2 v;
-uniform sampler2D plate, board, eyes, action, gate, mouth, look, left, right, bare, sleeves;
+uniform sampler2D plate, board, eyes, action, gate, mouth, look, left, right, bare, sleeves, field, loose;
 uniform vec2 gaze, sway;
 uniform vec3 crown;
 uniform vec2 mood;
@@ -54,7 +63,17 @@ uniform vec4 view;
 uniform vec2 texel;
 uniform vec2 grain;
 uniform vec3 leftHand, rightHand; // quadro da folha e deslocamento
-uniform float time, lid, fade, fine, layers;
+uniform float time, fade, fine, layers;
+uniform vec2 lids;
+uniform vec3 stir; // camisa, cabelo e mapa: 1 quando estão se mexendo
+uniform vec3 slide; // mapa inteiro: deslocamento e giro
+uniform vec4 cup; // inclinação, borda de apoio, café e ondas
+uniform float cupTime;
+uniform vec4 pot; // inclinação, borda de apoio, folhas e velocidade delas
+uniform vec4 keyBox;
+uniform float keyPress;
+uniform mat3 flat_; // da arte para a tela dele, de 0 a 1
+uniform vec3 arrow;
 const vec2 ART = vec2(${ART.width}.0, ${ART.height}.0);
 const vec4 B = ${vec4(BOARD)};
 const vec4 HL = ${vec4(LEFT)};
@@ -105,6 +124,126 @@ vec4 crisp(sampler2D from, vec2 p, vec2 size) {
   return vec4(min(o.rgb, o.a), o.a);
 }
 bool inside(vec2 k) { return k.x > 0.0 && k.y > 0.0 && k.x < 1.0 && k.y < 1.0; }
+/** Malha suave (B-spline): deslocamento em x e y e inclinação em z e w. */
+vec4 knit(vec2 p, vec4 g, vec2 size) {
+  vec2 q = (p - g.xy) / g.z;
+  if (q.x < 1.0 || q.y < 1.0 || q.x > size.x - 2.0 || q.y > size.y - 2.0) return vec4(0.0);
+  vec2 i = floor(q), f = q - i, k = 1.0 - f;
+  vec2 w0 = k * k * k / 6.0, w3 = f * f * f / 6.0, w1 = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0, w2 = 1.0 - w0 - w1 - w3;
+  vec2 a = w0 + w1, b = w2 + w3, s = vec2(${FIELD[0]}.0, ${FIELD[1]}.0);
+  vec2 low = (i - 0.5 + w1 / a + vec2(0.0, g.w)) / s, high = (i + 1.5 + w3 / b + vec2(0.0, g.w)) / s;
+  vec4 v = (texture2D(field, low) * a.x + texture2D(field, vec2(high.x, low.y)) * b.x) * a.y
+    + (texture2D(field, vec2(low.x, high.y)) * a.x + texture2D(field, high) * b.x) * b.y;
+  return (v * 255.0 - 128.0) / 127.0;
+}
+/** Luz da dobra: vem de cima e da esquerda, como na cena. */
+float crease(vec2 slope) {
+  vec3 l = normalize(vec3(-0.42, -0.62, 0.78));
+  return dot(normalize(vec3(-slope, 1.0)), l) / l.z;
+}
+/** Folha das peças soltas: \`from\` é o canto dela na folha. */
+vec4 cut(vec2 p, vec4 box, vec2 from) {
+  vec2 k = p - box.xy;
+  if (k.x < 1.0 || k.y < 1.0 || k.x > box.z - 1.0 || k.y > box.w - 1.0) return vec4(0.0);
+  return texture2D(loose, (from + k) / vec2(${LOOSE[0]}.0, ${LOOSE[1]}.0));
+}
+vec2 spin(vec2 p, vec2 pivot, float angle) {
+  float c = cos(angle), s = sin(angle);
+  p -= pivot;
+  return pivot + vec2(c * p.x + s * p.y, c * p.y - s * p.x);
+}
+/** Mapa: por baixo, a mesa sem ele; por cima, o papel deslocado, que só sobe da mesa. */
+vec4 paper(vec4 c, vec2 q0) {
+  const vec4 box = ${vec4(SHEET_BOX)};
+  if (stir.z < 0.5 || q0.x > 790.0 || q0.y < 1105.0) return c;
+  c = mix(c, cut(q0, box, vec2(0.0)), cut(q0, box, vec2(0.0, 160.0)).r);
+  vec2 p = spin(q0 - slide.xy, vec2(390.0, 1230.0), slide.z);
+  float lift = ${mesh(MAP, ROWS.map)}.y * ${MAP.reach}.0;
+  p.y += lift;
+  vec4 f = ${mesh(MAP, ROWS.map)};
+  p.y += f.y * ${MAP.reach}.0 - lift;
+  lift = f.y * ${MAP.reach}.0;
+  c.rgb *= 1.0 - 0.3 * smoothstep(0.0, 14.0, lift + length(slide.xy) * 0.3) * cut(p - vec2(-3.0, 4.0 + lift * 0.7), box, vec2(0.0, 160.0)).r;
+  float m = cut(p, box, vec2(0.0, 160.0)).r;
+  vec4 sheet = crisp(plate, p / ART, ART);
+  sheet.rgb = min(sheet.rgb * clamp(crease(vec2(f.z, f.w * 0.5) * ${SLOPE.toFixed(1)}), 0.62, 1.25), vec3(sheet.a));
+  return mix(c, sheet, m);
+}
+/** Caneca: tomba apoiada na borda, com o café mexendo por dentro. */
+vec4 mug(vec4 c, vec2 p) {
+  const vec4 box = ${vec4(CUP_BOX)};
+  if (cup.w < 0.001 || p.x < box.x - 30.0 || p.x > box.x + box.z + 30.0 || p.y < box.y - 20.0) return c;
+  c = mix(c, cut(p, box, vec2(0.0, 320.0)), cut(p, box, vec2(210.0, 320.0)).r);
+  vec2 q = spin(p, vec2(1746.0 + cup.y * 54.0, 1222.0), cup.x);
+  float m = cut(q, box, vec2(210.0, 320.0)).r, drink = cut(q, box, vec2(420.0, 320.0)).r;
+  vec4 body = crisp(plate, q / ART, ART);
+  if (drink > 0.004) {
+    vec2 e = (q - vec2(1746.0, 1087.0)) / vec2(63.5, 15.2);
+    float d = max(0.0, 1.0 - dot(e, e)), r = length(e - vec2(cup.z * 0.6, 0.0));
+    float wave = sin(r * 11.0 - cupTime * 15.0) * cup.w * sqrt(d);
+    vec2 o = vec2(cup.z * 40.0 * d + wave * 5.0, cup.z * e.x * 7.0 * d + wave * 1.6);
+    vec4 coffee = texture2D(plate, (q + o) / ART);
+    coffee.rgb = clamp(coffee.rgb * (1.0 + 0.35 * wave) + vec3(0.16, 0.12, 0.10) * max(0.0, wave) * d, 0.0, 1.0);
+    // o café sobe de um lado e mostra a parede do outro
+    float wall = smoothstep(0.80, 0.95, length(e) + e.x * cup.z * 0.9);
+    coffee.rgb = mix(coffee.rgb, vec3(0.62, 0.58, 0.56), wall * clamp(abs(cup.z) * 1.6, 0.0, 0.75) * step(0.0, e.x * cup.z));
+    body = mix(body, coffee, drink);
+  }
+  return mix(c, body, m);
+}
+/** Vaso: a planta inteira tomba junto, e as folhas vergam mais na ponta, cada uma no seu tempo. */
+vec4 plant(vec4 c, vec2 p) {
+  const vec4 box = ${vec4(POT_BOX)};
+  if (abs(pot.x) + abs(pot.z) + abs(pot.w) < 0.001 || p.x > box.x + box.z + 50.0 || p.y < box.y - 30.0) return c;
+  c = mix(c, cut(p, box, vec2(0.0, 515.0)), cut(p, box, vec2(270.0, 515.0)).r);
+  vec2 q = spin(p, vec2(148.0 + pot.y * 58.0, 1137.0), pot.x);
+  float s = clamp((1014.0 - q.y) / 165.0, 0.0, 1.1), side = (q.x - 148.0) / 110.0;
+  float bend = pot.z - pot.w * 0.018 * sin(side * 4.2 + 1.0);
+  q -= vec2(bend * 52.0 * pow(s, 1.45), abs(bend) * 9.0 * s * s + bend * side * 14.0 * s);
+  return mix(c, crisp(plate, q / ART, ART), cut(q, box, vec2(270.0, 515.0)).r);
+}
+/** Tecla apertada: desce e some um pouco atrás da fileira da frente; no vão aparece a lateral da tecla de trás, em sombra. */
+vec2 sunk(vec2 p, out float dark) {
+  dark = 1.0;
+  if (keyPress < 0.01 || p.x < keyBox.x || p.x > keyBox.z || p.y < keyBox.y || p.y > keyBox.w) return p;
+  float down = 3.6 * keyPress, gap = keyBox.y + down + 0.7 - p.y, edge = min(p.x - keyBox.x, keyBox.z - p.x);
+  edge = smoothstep(-0.4, 0.4, edge - mix(3.2, 0.8, clamp((p.y - keyBox.y) / 16.0, 0.0, 1.0)));
+  if (gap > 0.0 && edge < 0.5) return p;
+  dark = mix(1.0, mix(1.0 - 0.13 * keyPress, 1.0 - 0.42 * keyPress * smoothstep(3.6, 0.0, gap), smoothstep(-0.25, 0.25, gap)), edge);
+  return vec2(p.x, gap > 0.0 ? keyBox.y - 0.6 : p.y - down);
+}
+/** O cursor de quem visita, dentro da tela dele, deitado na mesma perspectiva. */
+float pointer(vec2 d, float grow) {
+  float o = 1e4, s = 1.0;
+  vec2 a = vec2(5.0, 24.0);
+  for (int i = 0; i < 7; i++) {
+    vec2 b = i == 0 ? vec2(0.0) : i == 1 ? vec2(0.0, 17.0) : i == 2 ? vec2(3.9, 13.4) : i == 3 ? vec2(6.6, 19.6) : i == 4 ? vec2(9.3, 18.4) : i == 5 ? vec2(6.7, 12.4) : vec2(12.2, 12.2);
+    if (i > 0) {
+      vec2 e = a - b, w = d - b, n = w - e * clamp(dot(w, e) / dot(e, e), 0.0, 1.0);
+      o = min(o, dot(n, n));
+      bvec3 k = bvec3(d.y >= b.y, d.y < a.y, e.x * w.y > e.y * w.x);
+      if (all(k) || all(not(k))) s = -s;
+    }
+    a = b;
+  }
+  vec2 b = vec2(0.0), e = a - b, w = d - b, n = w - e * clamp(dot(w, e) / dot(e, e), 0.0, 1.0);
+  o = min(o, dot(n, n));
+  bvec3 k = bvec3(d.y >= b.y, d.y < a.y, e.x * w.y > e.y * w.x);
+  if (all(k) || all(not(k))) s = -s;
+  return s * sqrt(o) - grow;
+}
+vec4 visitor(vec4 c, vec2 p) {
+  if (arrow.z < 0.01 || p.x < 1800.0 || p.x > 2280.0 || p.y < 880.0 || p.y > 1180.0) return c;
+  vec3 h = flat_ * vec3(p, 1.0), g = flat_ * vec3(arrow.xy, 1.0);
+  vec2 uv = h.xy / h.z;
+  if (!inside(uv)) return c;
+  vec2 d = (uv - g.xy / g.z) * vec2(450.0, 252.0) / 1.5;
+  float soft = 0.55, line = pointer(d, 1.0), fill = pointer(d, 0.0), below = pointer(d - vec2(1.6, 2.2), 1.6);
+  c.rgb *= 1.0 - 0.35 * arrow.z * (1.0 - smoothstep(-2.4, 1.6, below));
+  c.rgb = mix(c.rgb, vec3(0.04), arrow.z * (1.0 - smoothstep(-soft, soft, line)));
+  c.rgb = mix(c.rgb, vec3(1.0), arrow.z * (1.0 - smoothstep(-soft, soft, fill)));
+  return c;
+}
 /** A imagem parada, com o teclado e as mãos em descanso mais nítidos. */
 vec4 still0(vec2 p) {
   vec4 c = crisp(plate, p / ART, ART);
@@ -129,7 +268,9 @@ vec4 arm(vec4 c, vec2 p, vec4 bones, vec3 hand, vec4 box, sampler2D sheet) {
 vec4 still(vec2 p) {
   vec2 k = (p - FR.xy) / FR.zw;
   if (layers > 0.5 && inside(k)) {
-    vec4 l = texture2D(bare, k);
+    float dark;
+    vec4 l = texture2D(bare, (sunk(p, dark) - FR.xy) / FR.zw);
+    l.rgb *= pow(vec3(dark), vec3(1.0, 0.92, 0.5));
     return arm(arm(l, p, AR, rightHand, HR, right), p, AL, leftHand, HL, left);
   }
   vec4 c = still0(p);
@@ -146,6 +287,7 @@ vec4 still(vec2 p) {
     c = c * (1.0 - l.a) + l;
   }
   vec2 e = (p - E.xy) / E.zw;
+  float lid = e.x < 0.5 ? lids.x : lids.y;
   if (lid > 0.5 && e.x > 0.0 && e.y > 0.0 && e.x < 1.0 && e.y < 1.0) {
     vec4 l = texture2D(eyes, vec2(e.x, (lid - 1.0 + e.y) / 3.0));
     c = c * (1.0 - l.a) + l;
@@ -167,8 +309,27 @@ vec4 art(vec2 u) {
   u -= vec2(d.x * 1057.0, -d.y * 1057.0) / ART;
   p = u * ART;
   p -= hair(p);
+  float light = 1.0;
+  if (stir.y > 0.5) {
+    vec4 f = ${mesh(HAIR, ROWS.hair)};
+    p -= f.xy * ${HAIR.reach}.0;
+    light = clamp(1.0 - f.z * 0.5, 0.75, 1.3);
+  }
+  if (stir.x > 0.5) {
+    vec4 f = ${mesh(SHIRT, ROWS.shirt)};
+    if (acting > 0.5) { // a mão ou a caneca na frente da camisa não amassam
+      vec2 b = (p - box.xy) / box.zw;
+      if (inside(b)) {
+        vec2 at = (cell.xy + clamp(b, 0.003, 0.997)) * cell.zw;
+        vec4 front = texture2D(action, at);
+        f *= max(smoothstep(0.08, 0.2, front.b - front.r), 1.0 - texture2D(gate, at).r);
+      }
+    }
+    p -= f.xy * ${SHIRT.reach}.0;
+    light *= clamp(crease(f.zw * ${SLOPE.toFixed(1)}), 0.45, 1.5);
+  }
 
-  vec4 c = still(p);
+  vec4 c = visitor(plant(mug(paper(still(p), p), p), p), p);
   if (acting > 0.5) {
     vec2 b = (p - box.xy) / box.zw;
     if (b.x > 0.0 && b.y > 0.0 && b.x < 1.0 && b.y < 1.0) {
@@ -176,7 +337,7 @@ vec4 art(vec2 u) {
       c = mix(c, crisp(action, at, grain), texture2D(gate, at).r);
     }
   }
-  return c;
+  return vec4(min(c.rgb * light, vec3(c.a)), c.a);
 }
 // No celular a mesa segue até o fim da tela: a borda de baixo da imagem se dissolve na cor da mesa.
 vec4 take(vec2 u) { return art(u) * (1.0 - fade * smoothstep(0.940, 0.997, u.y)); }
@@ -187,6 +348,7 @@ void main() {
   else gl_FragColor = 0.25 * (take(u - o) + take(u + o) + take(u + vec2(o.x, -o.y)) + take(u + vec2(-o.x, o.y)));
 }`
 
+const FIELD_UNIT = 11
 const load = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => {
   const image = new Image()
   image.onload = () => resolve(image)
@@ -235,7 +397,7 @@ interface Run { play: Action['play']; since: number; speed: number; cue: number;
 
 export async function createDesk(
   canvas: HTMLCanvasElement,
-  sources: { plate: string; board: string; left: string; right: string; bare: string; sleeves: string; eyes: string; mouth: string; look: string; head: number[] },
+  sources: { zones: string; loose: string; plate: string; board: string; left: string; right: string; bare: string; sleeves: string; eyes: string; mouth: string; look: string; head: number[] },
   cancelled = () => false,
 ) {
   const [plate, board, eyes, mouth, look] = await Promise.all([sources.plate, sources.board, sources.eyes, sources.mouth, sources.look].map(load))
@@ -255,6 +417,8 @@ export async function createDesk(
       browse: (_action: Action, _start: Promise<unknown>) => new Promise<void>(() => {}),
       prepare: (_action: Action) => {},
       tap: (_action: Action, onTouch: () => void) => onTouch(),
+      touch: null,
+      busy: () => true,
     }
   }
 
@@ -290,8 +454,8 @@ export async function createDesk(
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
     gl.enableVertexAttribArray(0)
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
-    for (const name of ['view', 'texel', 'time', 'lid', 'leftHand', 'rightHand', 'layers', 'grain', 'fine', 'fade', 'box', 'cell', 'acting', 'mood', 'gaze', 'sway', 'crown']) uniforms[name] = gl.getUniformLocation(program, name)
-    ;['plate', 'board', 'eyes', 'action', 'gate', 'mouth', 'look', 'left', 'right', 'bare', 'sleeves'].forEach((name, unit) => {
+    for (const name of ['view', 'texel', 'time', 'lids', 'leftHand', 'rightHand', 'layers', 'grain', 'fine', 'fade', 'box', 'cell', 'acting', 'mood', 'gaze', 'sway', 'crown', 'stir', 'slide', 'cup', 'cupTime', 'pot', 'keyBox', 'keyPress', 'flat_', 'arrow']) uniforms[name] = gl.getUniformLocation(program, name)
+    ;['plate', 'board', 'eyes', 'action', 'gate', 'mouth', 'look', 'left', 'right', 'bare', 'sleeves', 'field', 'loose'].forEach((name, unit) => {
       textures[unit] = gl.createTexture()!
       gl.uniform1i(gl.getUniformLocation(program, name), unit)
     })
@@ -300,8 +464,31 @@ export async function createDesk(
     upload(6, look)
     hands.forEach((image, i) => upload(7 + i, image))
     if (staged) { upload(3, staged.sheet); upload(4, staged.gate) }
+    gl.activeTexture(gl.TEXTURE0 + FIELD_UNIT)
+    gl.bindTexture(gl.TEXTURE_2D, textures[FIELD_UNIT])
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, FIELD[0], FIELD[1], 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(FIELD[0] * FIELD[1] * 4).fill(128))
+    for (const side of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, side, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+    if (pieces) upload(FIELD_UNIT + 1, pieces)
+    gl.uniformMatrix3fv(uniforms.flat_, false, SCREEN_MAP)
   }
+  // O que se mexe com o toque chega depois da primeira imagem.
+  let play: Play | null = null
+  let pieces: HTMLImageElement | null = null
   setup()
+  Promise.all([load(sources.zones), load(sources.loose)]).then(([zones, sheet]) => {
+    if (cancelled()) return
+    pieces = sheet
+    upload(FIELD_UNIT + 1, sheet)
+    play = new Play(zones)
+  }, () => {})
+  const knit = (at: Patch, row: number, bytes: Uint8Array) => {
+    gl.activeTexture(gl.TEXTURE0 + FIELD_UNIT)
+    gl.bindTexture(gl.TEXTURE_2D, textures[FIELD_UNIT])
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, row, at.cols, at.rows, gl.RGBA, gl.UNSIGNED_BYTE, bytes)
+  }
   Promise.all([sources.left, sources.right, sources.bare, sources.sleeves].map(load)).then(images => {
     if (cancelled()) return
     hands = images
@@ -382,7 +569,13 @@ export async function createDesk(
         if (run.onCue && (at < 0 || at >= run.cue)) { run.onCue(); run.onCue = undefined }
         if (at < 0) { const { done } = run; run = null; done() }
       }
-      const wish = moodAt(time)
+      if (play) {
+        play.update(time, dt)
+        if (play.shirt.update(dt)) knit(SHIRT, ROWS.shirt, play.shirt.bytes)
+        if (play.hair.update(dt)) knit(HAIR, ROWS.hair, play.hair.bytes)
+        if (play.paper.update(dt)) knit(MAP, ROWS.map, play.paper.bytes)
+      }
+      const wish = play?.winked ? { row: 1, amount: 1 } : moodAt(time)
       if (mood.amount < 0.02) mood.row = wish.row
       const target = run || tapping || mood.row !== wish.row ? 0 : wish.amount
       mood.amount += (target - mood.amount) * Math.min(1, dt * 11)
@@ -428,8 +621,29 @@ export async function createDesk(
         gl.uniform4f(uniforms.cell, frame % cols, Math.floor(frame / cols), 1 / cols, 1 / rows)
         gl.uniform2f(uniforms.grain, staged.sheet.naturalWidth, staged.sheet.naturalHeight)
       }
-      gl.uniform1f(uniforms.lid, !run && time > 1 ? lidAt(time) : 0)
+      const lid = !run && time > 1 ? lidAt(time) : 0
+      const [one, other] = play && !run ? play.lids() : [0, 0]
+      gl.uniform2f(uniforms.lids, Math.max(lid, one), Math.max(lid, other))
+      gl.uniform3f(uniforms.stir, play?.shirt.awake ? 1 : 0, play?.hair.awake ? 1 : 0, play?.paper.awake ? 1 : 0)
+      if (play) {
+        const { paper: { slide }, mug, pot, leaf, key, cursor } = play
+        gl.uniform3f(uniforms.slide, slide.x, slide.y, slide.turn)
+        gl.uniform4f(uniforms.cup, mug.tilt, mug.side, mug.slosh, mug.awake ? Math.max(0.002, mug.wave) : 0)
+        gl.uniform1f(uniforms.cupTime, mug.time)
+        gl.uniform4f(uniforms.pot, pot.tilt, pot.side, leaf.bend, leaf.speed)
+        gl.uniform1f(uniforms.keyPress, key.press)
+        if (key.at >= 0) { const [x0, y0, x1, y1] = Play.keyBox(key.at); gl.uniform4f(uniforms.keyBox, x0, y0, x1, y1) }
+        gl.uniform3f(uniforms.arrow, cursor?.x ?? 0, cursor?.y ?? 0, cursor ? 1 : 0)
+      }
       gl.drawArrays(gl.TRIANGLES, 0, 3)
+    },
+    /** Tudo que responde ao dedo ou ao cursor; nulo até as peças chegarem. `busy`: a peça está na mão dele. */
+    get touch() { return play },
+    busy(zone: Zone) {
+      const box = run && staged?.action.box
+      if (zone === 'mouse') return !!errand || !!box
+      if (zone === 'caneca' || zone.startsWith('mao') || zone.startsWith('olho') || zone === 'cabelo') return !!box
+      return false
     },
     /** Carrega a ação, espera a hora de `ready` e a executa na próxima passagem da digitação pela pose inicial. */
     async perform(action: Action, ready: Promise<unknown>) {

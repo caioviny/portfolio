@@ -2,6 +2,7 @@ import { useEffect, useRef, type CSSProperties, type MouseEvent } from 'react'
 import { ArrowRight, Download } from 'lucide-react'
 import InteractiveField from './InteractiveField'
 import { ART, PLAY, createDesk, type Action } from '../lib/desk'
+import { fingers } from '../lib/fingers'
 import { leapTo } from '../lib/leap'
 import plate from '../assets/capa/mesa.webp'
 import board from '../assets/capa/teclado.webp'
@@ -12,6 +13,8 @@ import sleeves from '../assets/capa/bracos.webp'
 import eyes from '../assets/capa/pisca.webp'
 import mouth from '../assets/capa/boca.webp'
 import look from '../assets/capa/olhar.webp'
+import zones from '../assets/capa/zonas.png'
+import loose from '../assets/capa/camadas.webp'
 import heads from '../assets/capa/cabeca.json'
 import './hero.css'
 
@@ -69,6 +72,7 @@ export default function HeroSection() {
     let visible = true
     let gone = false
     let density = 1
+    let letGo = () => {}
 
     const layout = () => {
       const w = section.clientWidth, h = section.clientHeight
@@ -118,18 +122,21 @@ export default function HeroSection() {
       if (calm) draw(0)
     }
 
+    /** O pedaço da arte que está na tela agora, com o leve deslocamento do cursor. */
+    const seenView = () => ({ ...view, x: view.x - pointer.sx * 0.008, y: view.y - pointer.sy * 0.004 })
+    /** Da tela para a arte, em pixels. */
+    const spot = ({ clientX, clientY }: { clientX: number; clientY: number }) => {
+      const box = section.getBoundingClientRect(), { x, y, width, height } = seenView()
+      return { x: (x + ((clientX - box.left) / box.width) * width) * ART.width, y: (y + ((clientY - box.top) / box.height) * height) * ART.height }
+    }
     const draw = (now: number) => {
       pointer.sx += (pointer.x - pointer.sx) * 0.06
       pointer.sy += (pointer.y - pointer.sy) * 0.06
       name.style.transform = `translate(${-pointer.sx * 34}px, ${-pointer.sy * 16}px)`
       // Enquanto o cursor se mexe, ele acompanha com os olhos.
       const watching = now - pointer.moved < 1600
-      const stage = watching ? section.getBoundingClientRect() : null
-      const watch = stage && {
-        x: (view.x + ((pointer.px - stage.left) / stage.width) * view.width) * ART.width,
-        y: (view.y + ((pointer.py - stage.top) / stage.height) * view.height) * ART.height,
-      }
-      desk?.render({ ...view, x: view.x - pointer.sx * 0.008, y: view.y - pointer.sy * 0.004 }, now / 1000, section.classList.contains('is-tall'), watch)
+      const watch = watching ? spot({ clientX: pointer.px, clientY: pointer.py }) : null
+      desk?.render(seenView(), now / 1000, section.classList.contains('is-tall'), watch)
     }
     /** O alcance em que o dedo cai dentro do botão, se houver. */
     const reachFor = (button: HTMLElement) => {
@@ -181,13 +188,20 @@ export default function HeroSection() {
       }
     }
 
-    createDesk(canvas, { plate, board, left, right, bare, sleeves, eyes, mouth, look, head: heads.parado }, () => gone).then(stage => {
+    createDesk(canvas, { plate, board, left, right, bare, sleeves, eyes, mouth, look, zones, loose, head: heads.parado }, () => gone).then(stage => {
       if (gone || !stage) return
       desk = stage
       draw(0)
       canvas.classList.add('is-ready')
       play()
       const saving = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData
+      if (!calm) letGo = fingers(section, spot, stage, (zone, at) => {
+        if (zone.startsWith('mao')) stage.tap(WAVE, () => {})
+        // ele olha para onde mexeram
+        pointer.px = at.clientX
+        pointer.py = at.clientY
+        pointer.moved = performance.now()
+      })
       if (calm || saving) return
       live(stage).catch(() => {})
       const buttons = [...intro.querySelectorAll<HTMLElement>('.hero-cta > *')]
@@ -208,6 +222,7 @@ export default function HeroSection() {
 
     return () => {
       gone = true
+      letGo()
       cancelAnimationFrame(frame)
       resize.disconnect()
       seen.disconnect()
