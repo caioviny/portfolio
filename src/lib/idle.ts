@@ -68,7 +68,7 @@ export function idleAt({ steps, intro, length }: Script, t: number): Step {
 }
 
 /**
- * Gestos que respondem à pessoa. Folha "gesture": 0-9 estica o braço até a legenda, 10-27 puxa a tela para cima.
+ * Gestos que respondem à pessoa. Folha "gesture": 0-9 estica o braço até a legenda, 10-31 arrasta a tela para cima.
  * `contact` é o instante em que a mão encosta (ou começa a puxar).
  */
 export interface Gesture { steps: Step[]; contact: number; length: number }
@@ -86,7 +86,13 @@ const gesture = (parts: [Sheet, number[], number][], contactAfter: number): Gest
 export const TOUCH_SIDE = gesture([['gesture', range(0, 8), 24], ['gesture', [9], 5], ['gesture', range(8, 0), 24]], 1)
 /** Legenda em cima, no celular: mão para o alto. */
 export const TOUCH_UP = gesture([['live', range(RAISE, RAISED - 1), 34], ['live', [RAISED], 5], ['live', range(RAISED - 1, RAISE), 34]], 1)
-export const PULL = gesture([['gesture', range(10, 14), 20], ['gesture', range(15, 26), 20], ['gesture', [27], 1.2]], 1)
+/** Arrasta a tela para cima, como no celular: o dedo encosta na altura da cintura, sobe (a página vai junto) e relaxa. */
+const SCROLL: [Sheet, number[], number][] = [['gesture', range(10, 15), 26], ['gesture', range(16, 24), 26], ['gesture', [24], 5], ['gesture', range(25, 31), 20]]
+/** O mesmo gesto a partir de qualquer momento: se a mão está no café ou no tchau, ela volta ligeiro antes. */
+export function scrollFrom({ sheet, frame }: Step): Gesture {
+  const back = sheet === 'coffee' ? range(frame, 0) : sheet === 'live' && frame >= RAISE && frame <= SWUNG ? range(Math.min(frame, SWING), RAISE) : []
+  return gesture([[sheet, back.filter((_, i) => i % 2 === 0), 40], ...SCROLL], 2)
+}
 
 export function gestureAt({ steps }: Gesture, t: number): Step {
   let s = steps[0]

@@ -54,9 +54,9 @@ export function leapTo(id: string) {
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
 
 /** Rola até `top` no mesmo ritmo da passagem entre as outras seções. */
-export function glide(top: number) {
+export function glide(top: number, time = 0) {
   const from = window.scrollY, distance = top - from
-  const duration = Math.min(900, Math.max(550, Math.abs(distance) * 0.6))
+  const duration = time || Math.min(900, Math.max(550, Math.abs(distance) * 0.6))
   return new Promise<void>(done => {
     const begin = performance.now()
     const step = (now: number) => {

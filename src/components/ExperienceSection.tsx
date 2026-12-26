@@ -6,8 +6,9 @@ import { Ground, type Rgb } from '../lib/ground'
 import { Path } from '../lib/path'
 import { Alive } from '../lib/alive'
 import { Sheets, type Sheet } from '../lib/sheets'
+import { documentTop, glide } from '../lib/leap'
 import { LEG, RAMP, STRIDE, Walker } from '../lib/walk'
-import { gestureAt, idleAt, idleScript, PULL, TOUCH_SIDE, TOUCH_UP, type Gesture } from '../lib/idle'
+import { gestureAt, idleAt, idleScript, scrollFrom, TOUCH_SIDE, TOUCH_UP, type Gesture } from '../lib/idle'
 import { setTone } from '../lib/tone'
 import './experience.css'
 
@@ -38,7 +39,7 @@ import coffee3 from '../assets/corrida/cafe-3.webp'
  * Quadros renderizados em Blender. A caminhada é toda guiada pela distância percorrida:
  * parado → saída → ciclos do passo → parada → parado. Nada é misturado por transparência.
  */
-const walk = (src: string): Sheet => ({ src, width: 480, height: 750 })
+const walk = (src: string): Sheet => ({ src, width: 576, height: 900 })
 /** Quadros parados têm resolução maior; as folhas trazem só do quadril para cima, a partir de (x, topo da fase). */
 const PLATE_W = 900, PLATE_H = 964
 const LIVE_W = 680
@@ -194,6 +195,8 @@ export default function ExperienceSection() {
     const go = (stage: number) => { walker.goal = clamp(stage, 0, LAST); entering = false; place(walker.goal) }
     guide.current = { go, step: way => go(walker.goal + way) }
 
+    const canScroll = () => !reduceMotion && restStage === LAST && !acting && !!sheets.get(GESTURE[LAST])
+    let leavingPage = false
     // Celular: uma passada de dedo é um pedido de "próxima fase", curta ou longa. Nas pontas a página rola normalmente.
     let swipe: { x: number; y: number; done: boolean; held: boolean } | null = null
     const pinned = () => { const raw = rawAt(window.scrollY); return raw > -0.01 && raw < LAST + 0.01 }
@@ -202,7 +205,7 @@ export default function ExperienceSection() {
       touching = true
       base = walker.goal
       const inside = e.touches.length === 1 && pinned() && stage.contains(e.target as Node)
-      swipe = inside ? { x: e.touches[0].clientX, y: e.touches[0].clientY, done: false, held: false } : null
+      swipe = inside || leavingPage ? { x: e.touches[0].clientX, y: e.touches[0].clientY, done: false, held: false } : null
     }
     const drift = (e: TouchEvent) => {
       if (!swipe || e.touches.length !== 1) return
@@ -210,13 +213,19 @@ export default function ExperienceSection() {
       if (!swipe.held) {
         const way = Math.sign(dy)
         if (!way || Math.abs(dx) > Math.abs(dy)) return
-        if (walker.goal + way < 0 || walker.goal + way > LAST || !e.cancelable) { swipe = null; return }
+        const onward = way > 0 && walker.goal === LAST && canScroll()
+        if (!leavingPage && !onward && (walker.goal + way < 0 || walker.goal + way > LAST) || !e.cancelable) { swipe = null; return }
         swipe.held = true
       }
       if (e.cancelable) e.preventDefault()
-      if (swipe.done || Math.abs(dy) < 18) return
+      if (swipe.done || leavingPage || Math.abs(dy) < 18) return
       swipe.done = true
-      go(walker.goal + Math.sign(dy))
+      if (dy < 0 || walker.goal < LAST) { go(walker.goal + Math.sign(dy)); return }
+      // última fase: ele faz o gesto de rolar e a página segue para a próxima seção
+      const wait = pull()
+      if (!wait) return
+      leavingPage = true
+      setTimeout(() => glide(documentTop(track) + track.offsetHeight, 900).then(() => { leavingPage = false }), wait)
     }
     const up = () => { touching = false; swipe = null; scrolled = performance.now() }
     if (coarse) {
@@ -233,7 +242,7 @@ export default function ExperienceSection() {
       lastY = y
       lastRaw = raw
       const near = Math.round(clamp(raw, 0, LAST))
-      if (fresh || 'leap' in document.documentElement.dataset) { fresh = false; entering = true; base = near; walker.place(near); return }
+      if (fresh || Math.abs(raw - before) > 1.4 || 'leap' in document.documentElement.dataset) { fresh = false; entering = true; base = near; walker.place(near); return }
       if (raw < -0.002 || raw > LAST + 0.002) {
         // fora da parte presa: quem voltar por aqui o encontra na ponta certa
         const end = raw < 0 ? 0 : LAST
@@ -371,15 +380,14 @@ export default function ExperienceSection() {
       ctx.restore()
     }
 
-    /** `from` pula o começo do gesto quando a página já está subindo. */
-    const pull = (from: number) => {
+    /** Arrasta a tela para a próxima seção; devolve em quantos ms o dedo começa a subir (0 se agora não dá). */
+    const pull = () => {
       pulled = true
-      if (reduceMotion || restStage !== LAST || !sheets.get(GESTURE[LAST])) return 0
-      acting?.done?.()
-      acting = { gesture: PULL, start: performance.now() - from * 1000 }
-      return PULL.contact * 1000
+      if (!canScroll()) return 0
+      acting = { gesture: scrollFrom(idleAt(script, (last - restStart) / 1000)), start: performance.now() }
+      return acting.gesture.contact * 1000
     }
-    const leaving = (e: Event) => { const { detail } = e as CustomEvent; detail.wait = pull(0); detail.travel = 1150 }
+    const leaving = (e: Event) => { const { detail } = e as CustomEvent; detail.wait = pull(); detail.travel = 950 }
     track.addEventListener('saindo', leaving)
 
     touch.current = done => {
@@ -443,9 +451,9 @@ export default function ExperienceSection() {
         if (t >= acting.gesture.contact && acting.done) { acting.done(); acting.done = undefined }
         if (t >= acting.gesture.length) { acting = null; restStart = now - script.calm * 1000 }
       }
-      // saindo para a próxima seção (dedo, teclado): ele puxa a tela junto
+      // saindo para a próxima seção (dedo, teclado): ele arrasta a tela junto
       const past = window.scrollY - (track.offsetTop + track.offsetHeight - h)
-      if (past > 6 && !pulled) pull(PULL.contact)
+      if (past > 6 && !pulled) pull()
       else if (past <= 0 && !acting) pulled = false
 
       const show = stop >= 0 && now - restStart > 220 ? stop : null
