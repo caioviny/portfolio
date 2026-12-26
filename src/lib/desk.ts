@@ -65,7 +65,7 @@ uniform vec2 grain;
 uniform vec3 leftHand, rightHand; // quadro da folha e deslocamento
 uniform float time, fade, fine, layers;
 uniform vec2 lids;
-uniform vec3 stir; // camisa, cabelo e mapa: 1 quando estão se mexendo
+uniform vec3 stir; // camisa (quanto, de 0 a 1), cabelo e mapa: 1 quando estão se mexendo
 uniform vec3 slide; // mapa inteiro: deslocamento e giro
 uniform vec4 cup; // inclinação, borda de apoio, café e ondas
 uniform float cupTime;
@@ -294,6 +294,17 @@ vec4 still(vec2 p) {
   }
   return c;
 }
+/** Quanto um gesto dele cobre este ponto (com uma folga em volta): ali a roupa não deforma, para o braço ficar inteiro. */
+float cover(vec2 p, float wide) {
+  if (acting < 0.5) return 0.0;
+  float most = 0.0;
+  for (int i = 0; i < 9; i++) {
+    float a = float(i) * 0.7854;
+    vec2 b = (p + (i == 8 ? vec2(0.0) : vec2(cos(a), sin(a)) * wide) - box.xy) / box.zw;
+    if (inside(b)) most += texture2D(gate, (cell.xy + clamp(b, 0.003, 0.997)) * cell.zw).r;
+  }
+  return smoothstep(0.0, 0.75, most / 9.0);
+}
 vec4 art(vec2 u) {
   if (u.y < 0.0 || u.y > 1.0 || ((u.x < 0.0 || u.x > 1.0) && u.y < 0.8)) return vec4(0.0);
   u.x = clamp(u.x, 0.001, 0.999);
@@ -312,19 +323,14 @@ vec4 art(vec2 u) {
   float light = 1.0;
   if (stir.y > 0.5) {
     vec4 f = ${mesh(HAIR, ROWS.hair)};
+    f *= 1.0 - cover(p, 9.0);
     p -= f.xy * ${HAIR.reach}.0;
     light = clamp(1.0 - f.z * 0.5, 0.75, 1.3);
   }
-  if (stir.x > 0.5) {
-    vec4 f = ${mesh(SHIRT, ROWS.shirt)};
-    if (acting > 0.5) { // a mão ou a caneca na frente da camisa não amassam
-      vec2 b = (p - box.xy) / box.zw;
-      if (inside(b)) {
-        vec2 at = (cell.xy + clamp(b, 0.003, 0.997)) * cell.zw;
-        vec4 front = texture2D(action, at);
-        f *= max(smoothstep(0.08, 0.2, front.b - front.r), 1.0 - texture2D(gate, at).r);
-      }
-    }
+  if (stir.x > 0.004) {
+    vec4 f = ${mesh(SHIRT, ROWS.shirt)} * stir.x;
+    f *= 1.0 - cover(p, 15.0);
+    f *= 1.0 - cover(p - f.xy * ${SHIRT.reach}.0, 5.0);
     p -= f.xy * ${SHIRT.reach}.0;
     light *= clamp(crease(f.zw * ${SLOPE.toFixed(1)}), 0.45, 1.5);
   }
@@ -524,6 +530,7 @@ export async function createDesk(
   /** Avisa o clique de que os dedos já soltaram as teclas. */
   let settled: (() => void) | undefined
   const mood = { row: 0, amount: 0 }
+  let supple = 1
   const gaze = { yaw: 0, pitch: 0 }
   // O cabelo chega um pouco depois da cabeça e volta como uma mola.
   const lag = { x: sources.head[0], y: sources.head[1], vx: 0, vy: 0 }
@@ -624,7 +631,9 @@ export async function createDesk(
       const lid = !run && time > 1 ? lidAt(time) : 0
       const [one, other] = play && !run ? play.lids() : [0, 0]
       gl.uniform2f(uniforms.lids, Math.max(lid, one), Math.max(lid, other))
-      gl.uniform3f(uniforms.stir, play?.shirt.awake ? 1 : 0, play?.hair.awake ? 1 : 0, play?.paper.awake ? 1 : 0)
+      // com o braço na frente do corpo, a camisa desamassa e espera o gesto acabar
+      supple += ((run ? 0 : 1) - supple) * Math.min(1, dt * (run ? 14 : 5))
+      gl.uniform3f(uniforms.stir, play?.shirt.awake ? supple : 0, play?.hair.awake ? 1 : 0, play?.paper.awake ? 1 : 0)
       if (play) {
         const { paper: { slide }, mug, pot, leaf, key, cursor } = play
         gl.uniform3f(uniforms.slide, slide.x, slide.y, slide.turn)
@@ -642,7 +651,7 @@ export async function createDesk(
     busy(zone: Zone) {
       const box = run && staged?.action.box
       if (zone === 'mouse') return !!errand || !!box
-      if (zone === 'caneca' || zone.startsWith('mao') || zone.startsWith('olho') || zone === 'cabelo') return !!box
+      if (zone === 'caneca' || zone.startsWith('mao') || zone.startsWith('olho') || zone === 'cabelo' || zone === 'camisa') return !!box
       return false
     },
     /** Carrega a ação, espera a hora de `ready` e a executa na próxima passagem da digitação pela pose inicial. */

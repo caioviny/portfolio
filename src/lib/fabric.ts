@@ -189,6 +189,23 @@ export class Hair extends Mesh {
     for (let k = 0; k < this.n; k++) most = Math.max(most, Math.hypot(this.au[k], this.av[k]) * this.free[k])
     return most
   }
+  grab(x: number, y: number) { super.grab(x, y); this.ruffle(x, y, 24); this.next = 0.2 }
+  private next = 0
+  private shake = 0
+  /** Passa os dedos e desarruma: cada mecha em volta vai para um lado, e fica. */
+  private ruffle(x: number, y: number, force: number) {
+    const { au, av, free, at: { cols, step } } = this, seed = ++this.shake * 2.3
+    for (let k = 0; k < this.n; k++) {
+      if (free[k] < 0.01) continue
+      const c = k % cols, r = (k - c) / cols, dx = this.at.x + c * step - x, dy = this.at.y + r * step - y
+      // umas mechas levantam, outras caem para o lado: é a diferença entre vizinhas que parece desarrumado
+      const near = force * Math.exp(-((Math.hypot(dx, dy) / 84) ** 2))
+      const side = Math.sin(c * 1.25 + r * 0.35 + seed) + 0.6 * Math.sin(c * 0.6 - r * 0.9 - seed * 1.7)
+      const rise = Math.sin(c * 1.05 - r * 0.25 + seed * 1.9) + 0.5 * Math.sin(c * 1.9 + r * 0.5 - seed)
+      au[k] = clamp(au[k] * 0.7 + side * 0.85 * near, -30, 30)
+      av[k] = clamp(av[k] * 0.7 - (rise * 0.75 + 0.28) * near, -36, 22)
+    }
+  }
   /** Sozinho, o cabelo cede devagar, cada mecha no seu tempo. */
   settle(dt: number) {
     for (let k = 0; k < this.n; k++) {
@@ -208,7 +225,9 @@ export class Hair extends Mesh {
 
   protected step(dt: number) {
     const { u, v, du, dv, au, av, free, tuft, hand, n } = this, { x, y, step, cols } = this.at
-    const drag = Math.exp(-dt * 7)
+    // segurando, os dedos continuam mexendo
+    if (hand && (this.next -= dt) < 0) { this.next = 0.17; this.ruffle(hand.x, hand.y, 15) }
+    const drag = Math.exp(-dt * 7), moving = !!hand && Math.hypot(hand.vx, hand.vy) > 60
     for (let k = 0; k < n; k++) {
       if (free[k] < 0.01) continue
       const c = k % cols, r = (k - c) / cols
@@ -216,7 +235,7 @@ export class Hair extends Mesh {
       const mu = (u[k - 1] + u[k + 1] + u[k - cols] + u[k + cols]) / 4 - u[k], mv = (v[k - 1] + v[k + 1] + v[k - cols] + v[k + cols]) / 4 - v[k]
       du[k] = (du[k] + ((au[k] - u[k]) * 230 + mu * 260) * dt) * drag
       dv[k] = (dv[k] + ((av[k] - v[k]) * 230 + mv * 260) * dt) * drag
-      if (hand) {
+      if (hand && moving) {
         const dx = x + c * step + u[k] * 0.6 - hand.x, dy = y + r * step + v[k] * 0.6 - hand.y, d2 = dx * dx + dy * dy
         const grip = Math.exp(-d2 / 1500) * tuft[k]
         if (grip > 0.02) {

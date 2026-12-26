@@ -5,6 +5,9 @@ const DURATION_MIN = 550
 const DURATION_MAX = 900
 // Depois de uma transição, ignora a inércia do trackpad para não pular duas seções de uma vez.
 const COOLDOWN = 450
+// Entre etapas o ritmo é de quem gira a roda: no máximo uma etapa a cada tanto.
+const STAGE_MAX = 620
+const STAGE_EVERY = 230
 
 const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
 
@@ -29,6 +32,11 @@ function useSectionSnap() {
     if (!enabled) return
 
     let animating = false
+    // Andando entre etapas da mesma seção: outra girada da roda já muda o destino, sem esperar chegar.
+    let ride: { el: HTMLElement; start: number } | null = null
+    let stepped = 0
+    let lastWheel = 0
+    let lastSize = 0
     let lockedUntil = 0
     let frame = 0
     let timer = 0
@@ -55,22 +63,27 @@ function useSectionSnap() {
         .filter((p, i, all) => i === 0 || p.start > all[i - 1].start + 1)
     }
 
-    const animateTo = (target: number, travel = 0) => {
+    const animateTo = (target: number, travel = 0, stage: HTMLElement | null = null) => {
       const from = window.scrollY
       const distance = target - from
       if (Math.abs(distance) < 2) return
-      const duration = travel || Math.min(DURATION_MAX, Math.max(DURATION_MIN, Math.abs(distance) * 0.6))
+      const turning = animating && !!ride // já vinha em movimento: só freia, sem parar e arrancar de novo
+      cancelAnimationFrame(frame)
+      const duration = travel || Math.min(stage ? STAGE_MAX : DURATION_MAX, Math.max(DURATION_MIN, Math.abs(distance) * 0.6))
       const startTime = performance.now()
       animating = true
+      ride = stage && { el: stage, start: target }
+      stepped = startTime
 
       const step = (now: number) => {
         const t = Math.min(1, (now - startTime) / duration)
-        window.scrollTo({ top: from + distance * (travel ? steadyPace(t) : easeInOutCubic(t)), behavior: 'instant' })
+        window.scrollTo({ top: from + distance * (turning ? 1 - (1 - t) ** 3 : travel ? steadyPace(t) : easeInOutCubic(t)), behavior: 'instant' })
         if (t < 1) {
           frame = requestAnimationFrame(step)
         } else {
           animating = false
-          lockedUntil = performance.now() + COOLDOWN
+          lockedUntil = ride ? 0 : performance.now() + COOLDOWN
+          ride = null
         }
       }
       frame = requestAnimationFrame(step)
@@ -88,14 +101,25 @@ function useSectionSnap() {
 
     const onWheel = (e: WheelEvent) => {
       if (e.ctrlKey || Math.abs(e.deltaY) < Math.abs(e.deltaX)) return
-      if (animating || performance.now() < lockedUntil || document.documentElement.dataset.leap) {
+      const delta = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * window.innerHeight : e.deltaY
+      // Empurrão novo, e não a sobra do anterior: depois de uma pausa, mais forte que o último, ou um clique da roda.
+      const now = performance.now(), size = Math.abs(delta)
+      const pushed = now - lastWheel > 140 || size > lastSize * 1.35 + 2 || (size === lastSize && size >= 50)
+      lastWheel = now
+      lastSize = size
+      if (animating || now < lockedUntil || document.documentElement.dataset.leap) {
         e.preventDefault()
+        if (!animating || !ride || !pushed || now - stepped < STAGE_EVERY) return
+        const { el, start } = ride, all = snapPoints(), here = all.findIndex(p => p.el === el && Math.abs(p.start - start) < 3)
+        const next = all[here + Math.sign(delta)]
+        if (here >= 0 && next?.el === el) animateTo(next.start, next.travel, el)
         return
       }
+      // sobra do trackpad logo depois de uma etapa: não conta como pedido novo
+      if (now - stepped < 900 && !pushed) { e.preventDefault(); return }
 
       if (document.body.style.overflow === 'hidden') return // imagem ampliada aberta
 
-      const delta = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * window.innerHeight : e.deltaY
       // Área com rolagem própria: só troca de seção quando ela chega ao fim.
       const inner = (e.target as HTMLElement).closest<HTMLElement>('[data-scroll-inner]')
       if (inner) {
@@ -127,7 +151,7 @@ function useSectionSnap() {
         const next = points[current + 1]
         if (!next) return
         e.preventDefault()
-        if (next.el === section.el) { animateTo(next.start, next.travel); return }
+        if (next.el === section.el) { animateTo(next.start, next.travel, next.el); return }
         // A seção pode pedir um instante antes de sair (na Experiência, o personagem puxa a tela).
         const leave = new CustomEvent('saindo', { detail: { wait: 0, travel: 0 } })
         section.el.dispatchEvent(leave)
@@ -144,7 +168,10 @@ function useSectionSnap() {
           during(returnTo(el, stage, Number(el.dataset.snapSteps)))
           return
         }
-        animateTo(previous ? previous.end : 0, previous && previous.el === section.el ? previous.travel : 0)
+        {
+          const same = previous?.el === section.el
+          animateTo(previous ? previous.end : 0, same ? previous.travel : 0, same ? previous.el : null)
+        }
       }
     }
 
@@ -154,6 +181,7 @@ function useSectionSnap() {
       cancelAnimationFrame(frame)
       clearTimeout(timer)
       animating = false
+      ride = null
     }
 
     window.addEventListener('wheel', onWheel, { passive: false })

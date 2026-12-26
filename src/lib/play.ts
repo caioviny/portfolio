@@ -87,7 +87,7 @@ export class Play {
   press(zone: Zone, x: number, y: number) {
     this.held = zone
     if (zone === 'camisa') this.shirt.grab(x, y)
-    else if (zone === 'cabelo') this.hair.grab(x, y)
+    else if (zone === 'cabelo') { this.hair.grab(x, y); this.ruffled = this.time }
     else if (zone === 'mapa') this.paper.grab(x, y)
     else if (zone === 'caneca') this.mug.grab(x)
     else if (zone === 'vaso') { this.pot.grab(x); this.leaf.speed += x < 148 ? 1.2 : -1.2 }
@@ -122,7 +122,7 @@ export class Play {
   update(time: number, dt: number) {
     this.time = time
     // sem ninguém mexendo, os cachos voltam ao lugar aos poucos
-    if (this.ruffled >= 0 && this.held !== 'cabelo' && time - this.ruffled > 2.4) this.hair.settle(dt)
+    if (this.ruffled >= 0 && this.held !== 'cabelo' && time - this.ruffled > 5) this.hair.settle(dt)
     this.mug.update(dt)
     this.pot.update(dt)
     const { leaf } = this

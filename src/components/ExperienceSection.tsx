@@ -183,14 +183,18 @@ export default function ExperienceSection() {
       kept = i
       if (i < 0 || reduceMotion) { sheets.keep(STILL); return }
       sheets.keep([
-        STILL[i], MOVE[i], ...steps(i, i + 1), LIVE[i], BACK[i], ...steps(i, i - 1),
+        // o que ele acabou de usar para chegar aqui continua à mão, para voltar sem esperar
+        STILL[i], ...(coarse || !i ? [] : [RUN[i], RUN[i - 1], MOVE[i], MOVE[i - 1]]),
+        MOVE[i], ...steps(i, i + 1), LIVE[i], BACK[i], ...steps(i, i - 1),
         i === LAST || !coarse ? GESTURE[i] : undefined, COFFEE[i], ...STILL,
       ])
     }
     const ready = (from: number, to: number) => {
       // espera as folhas do caminho; se demorar demais, vai com o que tiver
       waiting ||= last
-      if (reduceMotion || sheets.has(steps(from, to)) || last - waiting > 2500) { waiting = 0; return true }
+      // para trás serve também o passo de ida, espelhado: melhor sair logo do que esperar a folha certa
+      const legs = [RUN[from], RUN[to], STILL[to]], edges = [MOVE[from], MOVE[to]]
+      if (reduceMotion || sheets.has(steps(from, to)) || sheets.has([...legs, ...edges]) || last - waiting > 1200) { waiting = 0; return true }
       arrange(from)
       return false
     }
@@ -258,6 +262,8 @@ export default function ExperienceSection() {
         if (coarse && !entering && !touching && end !== base && walker.goal !== base) { place(end + (end ? -0.1 : 0.1)); return }
         entering = true
         base = walker.goal = end
+        // já saiu de vista: chega logo, para não ser encontrado no meio do caminho
+        if (y < track.offsetTop - h * 0.4 || y > track.offsetTop + track.offsetHeight - h * 0.6) walker.place(end)
         return
       }
       const quiet = !touching && now - scrolled > (coarse ? 140 : 700)
@@ -523,7 +529,7 @@ export default function ExperienceSection() {
       const was = visible
       visible = e.isIntersecting
       if (visible && !was) { fresh = true; last = performance.now(); frame = requestAnimationFrame(render) }
-    })
+    }, { rootMargin: '-2px 0px' })
     seen.observe(track)
     return () => { stage.removeEventListener('pointermove', hover); stage.removeEventListener('pointerleave', unhover); track.removeEventListener('saindo', leaving); window.removeEventListener('touchstart', down); window.removeEventListener('touchmove', drift); window.removeEventListener('touchend', up); window.removeEventListener('touchcancel', up); sheets.dispose(); cancelAnimationFrame(frame); visible = false; alive.dispose(); resize.disconnect(); near.disconnect(); seen.disconnect() }
   }, [reduceMotion])

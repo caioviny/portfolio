@@ -261,7 +261,7 @@ export default function HeroSection() {
       <canvas ref={canvasRef} className="hero-desk" role="img" aria-label="Caio digitando na mesa de trabalho, com notebook, caneca, um mapa e a tela do SeePlace" />
 
       <div ref={introRef} className="hero-text">
-        <h2>Desenvolvedor Full Stack na Geotecnologia da EMBASA</h2>
+        <h2>Desenvolvedor de Sistemas na Geotecnologia da EMBASA</h2>
         <p>Crio sistemas, automações e mapas que chegam às equipes de campo.</p>
         <div className="hero-cta">
           <button className="btn-primary" onClick={e => press.current(e.currentTarget, () => leapTo('projetos'))}>
