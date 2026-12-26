@@ -16,7 +16,7 @@ export function fingers(section: HTMLElement, spot: (e: { clientX: number; clien
 
   const find = (at: Spot): Zone => {
     const zone = desk.touch?.zone(at.x, at.y) ?? 'nada'
-    return zone === 'mouse' || desk.busy(zone) ? 'nada' : zone
+    return desk.busy(zone) ? 'nada' : zone
   }
   const style = (name: string) => { if (cursor !== name) section.style.cursor = cursor = name }
   const begin = (id: number, zone: Zone, at: Spot, e: { clientX: number; clientY: number }) => {

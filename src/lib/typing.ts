@@ -15,8 +15,8 @@ const WORDS = `select nome from redes where status ativo join bairros order by d
 linhas vazao pressao python pandas for item in lista return total async await fetch dados rota consumo leitura equipe campo
 embasa sistema projeto deploy commit push docker compose nginx cloudflare qgis postgis geometria buffer intersecta
 relatorio painel usuario acesso formulario fluxo planilha estoque produto quantidade entrada saida update insert`.split(/\s+/)
-/** Quando só a direita digita, sobram as letras do lado dela. */
-const SOLO = 'hjklyuiopnmjkluio'
+/** Quando só a esquerda digita (a direita está no mouse), sobram as letras do lado dela. */
+const SOLO = 'asdfgqwertzxcvbasdew'
 
 /** Mão (0 esquerda dele, 1 direita) e toques possíveis de cada letra; o primeiro estica o dedo, o segundo leva a mão. O indicador sempre leva a mão. */
 const FINGERS: Record<string, [0 | 1, number[]]> = {
@@ -94,7 +94,7 @@ class Hand {
 
 export class Typist {
   private hands = [new Hand(), new Hand()]
-  /** Quem digita: as duas, só a direita, ou ninguém. */
+  /** Quem digita: as duas, só a esquerda, ou ninguém. */
   private mode: 'both' | 'solo' | 'none' = 'both'
   private text = ''
   private due = 0
@@ -104,7 +104,7 @@ export class Typist {
 
   /** Para de começar toques; as mãos terminam o que estão fazendo e voltam ao lugar. */
   rest(quick = false) { this.mode = 'none'; this.quick = quick }
-  /** Só a direita continua, mais devagar; a esquerda volta ao lugar. */
+  /** Só a esquerda continua, mais devagar; a direita volta ao lugar. */
   solo() { if (this.mode !== 'solo') { this.mode = 'solo'; this.text = '' } }
   /** As duas digitando, a partir de `delay` segundos. */
   resume(time: number, delay = 0.35) {
@@ -114,7 +114,7 @@ export class Typist {
     this.due = time + delay
   }
   get idle() { return this.hands.every(hand => hand.still) }
-  get leftFree() { return this.hands[0].still }
+  get rightFree() { return this.hands[1].still }
 
   private write() {
     if (this.mode === 'solo') {
@@ -128,7 +128,7 @@ export class Typist {
     const letter = this.text[0]
     const solo = this.mode === 'solo'
     if (letter === ' ') {
-      const side = solo ? 1 : 1 - this.side
+      const side = solo ? 0 : 1 - this.side
       const hand = this.hands[side]
       if (!hand.ready(time)) return
       hand.strike(SPACE, between(-7, 7), between(-1.5, 1.5), time)
@@ -154,7 +154,7 @@ export class Typist {
     if (this.mode !== 'none' && time >= this.due) this.strike(time)
     const pause = this.due - time > 0.35
     this.hands.forEach((hand, side) => {
-      if (this.mode === 'none' || (this.mode === 'solo' && side === 0)) hand.home(time, this.quick ? 0.12 : 0.26)
+      if (this.mode === 'none' || (this.mode === 'solo' && side === 1)) hand.home(time, this.quick ? 0.12 : 0.26)
       else if (pause) hand.home(time, 0.4)
     })
     return this.hands.map(hand => hand.pose(time)) as [Pose, Pose]

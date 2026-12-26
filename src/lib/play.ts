@@ -37,7 +37,8 @@ export class Play {
   leaf = { bend: 0, speed: 0, pull: null as number | null, from: 0 }
   wink = [-1, -1]
   key = { at: -1, press: 0, down: false, since: 0 }
-  click = { side: 0, press: 0, down: false, since: 0 }
+  /** Botões do mouse: 1 é o de cima, 2 o de baixo. */
+  click = { side: 1, press: 0, down: false, since: 0 }
   /** Cursor dentro da tela dele, na arte. */
   cursor: { x: number; y: number } | null = null
   /** Quando mexeram no cabelo pela última vez. */
@@ -95,7 +96,7 @@ export class Play {
     else if (zone === 'olho-direito') this.wink[0] = this.time
     else if (zone === 'olho-esquerdo') this.wink[1] = this.time
     else if (zone === 'teclado') { const at = Play.keyAt(x, y); if (at >= 0) this.key = { at, press: this.key.at === at ? this.key.press : 0, down: true, since: this.time } }
-    else if (zone === 'mouse') this.click = { side: x < 1534 ? -1 : 1, press: 0, down: true, since: this.time }
+    else if (zone === 'mouse') this.click = { side: (x - 859) * 57 > (y - 1159) * 41 ? 1 : 2, press: 0, down: true, since: this.time }
   }
   drag(x: number, y: number, dt: number) {
     if (this.held === 'camisa') this.shirt.move(x, y, dt)

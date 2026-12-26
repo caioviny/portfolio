@@ -23,7 +23,9 @@ const LOOK = [1092, 446, 220, 68]
 const YAW = 15, UP = 6, DOWN = 14
 const TILES = [8, 6]
 /** Folha com o que se solta da mesa: o recorte de cada peça e a mesa sem ela. Caixa na arte e lugar na folha. */
-const LOOSE = [700, 845]
+const LOOSE = [1050, 1220]
+/** O mouse em 2,5 vezes mais pontos, embaixo na folha: solto, botão de cima e botão de baixo apertados. */
+const RODENT = [800, 1080, 140, 150]
 const SHEET_BOX = [40, 1150, 700, 160], CUP_BOX = [1650, 1050, 210, 195], POT_BOX = [20, 830, 270, 330]
 /** Malhas do tecido, do cabelo e do mapa, empilhadas em uma textura só. */
 const FIELD = [64, 74]
@@ -44,6 +46,8 @@ export const PLAY = {
   mouse: [] as [number, number][],
   coffee: [...beat(range(0, 8), 78), [8, 160] as [number, number], ...beat(range(9, 18), 76), ...beat(range(19, 23), 110), [23, 900] as [number, number], ...beat(range(22, 19), 110), ...beat(range(18, 8), 76), [8, 140] as [number, number], ...beat(range(7, 0), 78)],
   tap: [...beat(range(0, 6), 46), [7, 150] as [number, number], ...beat(range(6, 0), 58)],
+  /** Joinha com a mão esquerda. */
+  thumb: [...beat(range(0, 8), 58), ...beat([9, 10, 11, 12, 11, 10, 9, 10, 11, 12], 74), [12, 260] as [number, number], ...beat(range(8, 0), 62)],
   /** Sobe a mão, penteia para trás duas vezes e volta. */
   groom: [...beat(range(0, 7), 60), ...beat(range(8, 17), 64), [17, 90] as [number, number], ...beat(range(15, 9), 40), ...beat(range(8, 17), 58), [17, 130] as [number, number], ...beat(range(16, 8), 34), ...beat(range(7, 0), 62)],
   think: [...beat(range(0, 9), 88), ...beat([...range(10, 17), ...range(16, 10), ...range(11, 17)], 150), ...beat(range(9, 0), 84)],
@@ -74,12 +78,14 @@ uniform float cupTime;
 uniform vec4 pot; // inclinação, borda de apoio, folhas e velocidade delas
 uniform vec4 keyBox;
 uniform float keyPress;
+uniform vec2 click; // botão do mouse e quanto está apertado
 uniform mat3 flat_; // da arte para a tela dele, de 0 a 1
 uniform vec3 arrow;
 uniform vec4 mane; // cabelo: jeito de agora, o anterior, passagem entre eles e se há algo desarrumado
 uniform vec2 phase; // quadro de cada um
 uniform vec3 crest; // a cabeça parada
 uniform float veiled; // 1 quando a mão passa na frente do cabelo
+uniform float peeled; // 1 quando a folha de peças já chegou
 const vec2 ART = vec2(${ART.width}.0, ${ART.height}.0);
 const vec4 B = ${vec4(BOARD)};
 const vec4 HL = ${vec4(LEFT)};
@@ -250,12 +256,22 @@ vec4 visitor(vec4 c, vec2 p) {
   c.rgb = mix(c.rgb, vec3(1.0), arrow.z * (1.0 - smoothstep(-soft, soft, fill)));
   return c;
 }
+/** O mouse dele, nítido, com o botão afundando. */
+vec4 rodent(vec4 c, vec2 p) {
+  vec2 k = (p - vec2(${RODENT[0]}.0, ${RODENT[1]}.0)) / vec2(${RODENT[2]}.0, ${RODENT[3]}.0);
+  if (peeled < 0.5 || !inside(k)) return c;
+  const vec2 size = vec2(${LOOSE[0]}.0, ${LOOSE[1]}.0), cell = vec2(350.0, 375.0);
+  vec2 at = vec2(0.0, 845.0) + clamp(k * cell, vec2(0.6), cell - 0.6);
+  vec4 l = texture2D(loose, at / size);
+  if (click.y > 0.01) l = mix(l, texture2D(loose, (at + vec2(click.x * 350.0, 0.0)) / size), click.y);
+  return c * (1.0 - l.a) + l;
+}
 /** A imagem parada, com o teclado e as mãos em descanso mais nítidos. */
 vec4 still0(vec2 p) {
   vec4 c = crisp(plate, p / ART, ART);
   vec2 k = (p - B.xy) / B.zw;
   if (inside(k)) { vec4 l = texture2D(board, k); c = c * (1.0 - l.a) + l; }
-  return c;
+  return rodent(c, p);
 }
 /** Braço em camadas: a manga estica do cotovelo ao punho, e a mão (com a sombra dela) entra por cima. */
 vec4 arm(vec4 c, vec2 p, vec4 bones, vec3 hand, vec4 box, sampler2D sheet) {
@@ -277,7 +293,7 @@ vec4 still(vec2 p) {
     float dark;
     vec4 l = texture2D(bare, (sunk(p, dark) - FR.xy) / FR.zw);
     l.rgb *= pow(vec3(dark), vec3(1.0, 0.92, 0.5));
-    return arm(arm(l, p, AR, rightHand, HR, right), p, AL, leftHand, HL, left);
+    return arm(arm(rodent(l, p), p, AR, rightHand, HR, right), p, AL, leftHand, HL, left);
   }
   vec4 c = still0(p);
   if (p.y > B.y) return c;
@@ -487,7 +503,7 @@ export async function createDesk(
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
     gl.enableVertexAttribArray(0)
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
-    for (const name of ['view', 'texel', 'time', 'lids', 'leftHand', 'rightHand', 'layers', 'grain', 'fine', 'fade', 'box', 'cell', 'acting', 'mood', 'gaze', 'sway', 'crown', 'stir', 'slide', 'cup', 'cupTime', 'pot', 'keyBox', 'keyPress', 'flat_', 'arrow', 'mane', 'phase', 'crest', 'veiled']) uniforms[name] = gl.getUniformLocation(program, name)
+    for (const name of ['view', 'texel', 'time', 'lids', 'leftHand', 'rightHand', 'layers', 'grain', 'fine', 'fade', 'box', 'cell', 'acting', 'mood', 'gaze', 'sway', 'crown', 'stir', 'slide', 'cup', 'cupTime', 'pot', 'keyBox', 'keyPress', 'flat_', 'arrow', 'mane', 'phase', 'crest', 'veiled', 'peeled', 'click']) uniforms[name] = gl.getUniformLocation(program, name)
     ;['plate', 'board', 'eyes', 'action', 'gate', 'mouth', 'look', 'left', 'right', 'bare', 'sleeves', 'field', 'loose', 'mess', 'messGate'].forEach((name, unit) => {
       textures[unit] = gl.createTexture()!
       gl.uniform1i(gl.getUniformLocation(program, name), unit)
@@ -559,7 +575,7 @@ export async function createDesk(
   let run: Run | null = null
   /** Usando o mouse: até `solo` a outra mão digita; depois descansa, e em `end` ele volta ao teclado. */
   let errand: { solo: number; end: number; done: () => void } | null = null
-  /** Próxima ação da rotina, já na placa, esperando as mãos voltarem ao descanso (para o mouse, só a esquerda). */
+  /** Próxima ação da rotina, já na placa, esperando as mãos voltarem ao descanso (para o mouse, só a direita). */
   let next: { media: Media; mouse: boolean; begin: () => void } | null = null
   let tapping = false
   /** Avisa o clique de que os dedos já soltaram as teclas. */
@@ -616,7 +632,7 @@ export async function createDesk(
         if (hands.length) poses = typist.at(time)
         // A ação parte das mãos em descanso: espera o último toque terminar.
         if (typist.idle && settled) { settled(); settled = undefined }
-        if (next && !tapping && !errand && !play?.hair.on && (next.mouse ? typist.leftFree : typist.idle)) { const { begin } = next; next = null; begin() }
+        if (next && !tapping && !errand && !play?.hair.on && (next.mouse ? typist.rightFree : typist.idle)) { const { begin } = next; next = null; begin() }
       }
       if (run) {
         let left = (time - run.since) * 1000 * run.speed
@@ -690,6 +706,7 @@ export async function createDesk(
       gl.uniform4f(uniforms.mane, hair?.now ?? 0, hair?.before ?? 0, hair?.blend ?? 1, hair?.on && curls.length ? 1 : 0)
       gl.uniform2f(uniforms.phase, hair?.phase ?? 0, hair?.past ?? 0)
       gl.uniform3f(uniforms.crest, still[0], still[1], still[2])
+      gl.uniform1f(uniforms.peeled, pieces ? 1 : 0)
       gl.uniform1f(uniforms.veiled, run && staged?.action.comb ? 1 : 0)
       if (play) {
         const { paper: { slide }, mug, pot, leaf, key, cursor } = play
@@ -698,6 +715,7 @@ export async function createDesk(
         gl.uniform1f(uniforms.cupTime, mug.time)
         gl.uniform4f(uniforms.pot, pot.tilt, pot.side, leaf.bend, leaf.speed)
         gl.uniform1f(uniforms.keyPress, key.press)
+        gl.uniform2f(uniforms.click, play.click.side, play.click.press)
         if (key.at >= 0) { const [x0, y0, x1, y1] = Play.keyBox(key.at); gl.uniform4f(uniforms.keyBox, x0, y0, x1, y1) }
         gl.uniform3f(uniforms.arrow, cursor?.x ?? 0, cursor?.y ?? 0, cursor ? 1 : 0)
       }

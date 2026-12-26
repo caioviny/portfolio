@@ -27,7 +27,10 @@ const action = (name: string, play: Action['play'], box: number[], cols: number,
 })
 const WAVE = action('aceno', PLAY.wave, [608, 188, 772, 1080], 4, 4)
 /** Mão no mouse: só o braço, para o rosto continuar vivo. */
-const MOUSE = action('rato', PLAY.mouse, [1180, 600, 480, 668], 8, 4)
+const MOUSE = action('rato', PLAY.mouse, [700, 600, 500, 668], 8, 4)
+const THUMB = action('joia', PLAY.thumb, [1040, 268, 600, 1000], 5, 3)
+/** Ajeita o cabelo com a mão; a partir do quadro 9 os dedos estão nele. */
+const GROOM: Action = { ...action('cabelo', PLAY.groom, [700, 188, 680, 1080], 5, 4), comb: Array.from({ length: 9 }, (_, i) => 9 + i) }
 const ROUTINE = [
   action('cafe', PLAY.coffee, [1040, 268, 820, 1000], 5, 5),
   action('pensar', PLAY.think, [848, 268, 764, 1000], 5, 4),
@@ -190,7 +193,7 @@ export default function HeroSection() {
       }
     }
 
-    createDesk(canvas, { plate, board, left, right, bare, sleeves, eyes, mouth, look, zones, loose, mess, messGate, head: heads.parado }, () => gone).then(stage => {
+    createDesk(canvas, { plate, board, left, right, bare, sleeves, eyes, mouth, look, zones, loose, mess, messGate, groom: GROOM.sheet ? GROOM : undefined, head: heads.parado }, () => gone).then(stage => {
       if (gone || !stage) return
       desk = stage
       draw(0)
@@ -198,7 +201,8 @@ export default function HeroSection() {
       play()
       const saving = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData
       if (!calm) letGo = fingers(section, spot, stage, (zone, at) => {
-        if (zone.startsWith('mao')) stage.tap(WAVE, () => {})
+        if (zone === 'mao-direita') stage.tap(WAVE, () => {})
+        if (zone === 'mao-esquerda') stage.tap(THUMB, () => {})
         // ele olha para onde mexeram
         pointer.px = at.clientX
         pointer.py = at.clientY
