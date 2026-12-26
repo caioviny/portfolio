@@ -2,11 +2,6 @@ import { useState } from 'react'
 import { AnimatePresence, motion, useTransform, type MotionValue } from 'framer-motion'
 import type { Project } from '../data/projects'
 
-/** Imagens que passam no carrossel. Nos apps de celular a primeira é uma foto de mockup, trocada pelos celulares em 3D. */
-export function slidesOf(project: Project) {
-  return project.isMobile && project.images.length > 1 ? project.images.slice(1) : project.images
-}
-
 /** Quantas "folhas" formam a espessura da tela. */
 const SLAB = [1, 2, 3, 4, 5]
 
@@ -48,7 +43,7 @@ interface Props {
 
 /** Uma tela do cilindro 3D. Sistemas aparecem como monitor; apps, como três celulares. */
 export default function ProjectScreen({ project, index, position, open, radius, hideNext, slide, isFront, isOpen, loadImages, onClick }: Props) {
-  const slides = slidesOf(project)
+  const slides = project.images
   const showVideo = isOpen && !!project.video && slide === slides.length
 
   const transform = useTransform([position, open], ([p, o]: number[]) => {
@@ -75,7 +70,7 @@ export default function ProjectScreen({ project, index, position, open, radius, 
         [-1, 0, 1].map(side => {
           const src = slides[(slide + side + slides.length) % slides.length]
           return (
-            <motion.div key={side} className="p3-phone" data-side={side} style={{ opacity }}>
+            <motion.div key={side} className="p3-phone" data-side={side} style={{ opacity, aspectRatio: project.screenRatio }}>
               {loadImages && (
                 <AnimatePresence initial={false}>
                   <motion.img

@@ -24,15 +24,10 @@ import Session7_neo from '../assets/neofinance/img_07.png'
 import Session8_neo from '../assets/neofinance/img_08.png'
 import Session9_neo from '../assets/neofinance/img_09.png'
 
-import mockup_dstop from '../assets/dstop/mockup.png'
-import homeImg_dstop from '../assets/dstop/home.jpg'
-import Session2_dstop from '../assets/dstop/img_02.jpg'
-import Session3_dstop from '../assets/dstop/img_03.jpg'
-import Session4_dstop from '../assets/dstop/img_04.jpg'
-import Session5_dstop from '../assets/dstop/img_05.jpg'
-import Session6_dstop from '../assets/dstop/img_06.jpg'
+/** Telas numeradas de um projeto, em ordem. */
+const shots = import.meta.glob<string>('../assets/{dstop,rankea}/tela-*.webp', { eager: true, query: '?url', import: 'default' })
+const screensOf = (folder: string) => Object.keys(shots).filter(k => k.includes(`/${folder}/`)).sort().map(k => shots[k])
 
-import mockup from '../assets/tratagua/mockup.png'
 import homeImg_tratagua from '../assets/tratagua/home.jpg'
 import Session2_tratagua from '../assets/tratagua/img_02.jpg'
 import Session3_tratagua from '../assets/tratagua/img_03.jpg'
@@ -40,8 +35,6 @@ import Session4_tratagua from '../assets/tratagua/img_04.jpg'
 import Session5_tratagua from '../assets/tratagua/img_05.jpg'
 import Session6_tratagua from '../assets/tratagua/img_06.jpg'
 import Session7_tratagua from '../assets/tratagua/img_07.jpg'
-
-import mockup_stoke from '../assets/stoke/mockup.png'
 
 import imgDstopBi from '../assets/dstop_bi/img_01.png'
 
@@ -74,6 +67,8 @@ export interface Project {
   /** Vídeo de demonstração exibido abaixo da galeria */
   video?: string
   isMobile?: boolean
+  /** Largura ÷ altura das telas do celular; sem isto, 9:16 */
+  screenRatio?: number
 }
 
 export const projects: Project[] = [
@@ -115,6 +110,35 @@ export const projects: Project[] = [
       'Exportação em PNG, PDF, CSV, GeoJSON e KML e relatórios de conclusão em PDF',
       'Funciona offline e é distribuído como .exe que roda sem permissão de administrador',
     ],
+  },
+  {
+    id: 'rankea',
+    title: 'Rankea — Rankings pessoais e coleções',
+    name: 'Rankea',
+    kind: 'App de rankings pessoais',
+    accent: '#8A6A3B',
+    description: 'Aplicativo para ranquear de tudo: filmes, restaurantes, perfumes, jogos. Cada lista vira uma grade de fotos ou uma tier list para arrastar.',
+    details: 'Criei o Rankea para quem gosta de dar nota às coisas. A pessoa monta uma lista de qualquer assunto, coloca foto, nome e nota em cada item, escolhe o que quer avaliar e vê o ranking se formar sozinho, em grade ou em tier list. No modo duelo, o app mostra dois itens por vez, pergunta qual é melhor e monta a ordem pelas respostas. As listas ficam guardadas no próprio aparelho e funcionam sem internet. Quem quiser pode compartilhar com amigos, que acompanham as mudanças em tempo real, ou publicar na comunidade, com curtidas e comentários. O Rankea roda no navegador, pode ser instalado no iPhone e no computador e tem versão para Android.',
+    technologies: ['React', 'TypeScript', 'Supabase', 'Capacitor (Android)', 'Framer Motion', 'PWA'],
+    images: screensOf('rankea'),
+    captions: [
+      'Início com as listas da pessoa',
+      'Tier list: arraste cada item para a sua categoria',
+      'Lista em grade, ordenada pela nota',
+      'Modo duelo: escolha entre dois e o ranking se monta',
+      'Detalhe do item, com uma nota para cada critério',
+      'Imagem pronta para publicar nos Stories',
+      'Tema escuro',
+    ],
+    features: [
+      'Listas de qualquer assunto, com foto, notas e campos personalizados',
+      'Visualização em grade ou em tier list, com arrastar e soltar',
+      'Modo duelo, que monta o ranking comparando dois itens por vez',
+      'Compartilhamento com amigos por código, com atualização em tempo real',
+      'Comunidade para publicar listas, curtir e comentar',
+      'Funciona offline, com backup e temas claro e escuro',
+    ],
+    isMobile: true,
   },
   {
     id: 'jwear',
@@ -198,15 +222,18 @@ export const projects: Project[] = [
     description: 'Sistema inteligente para gestão de demandas e acompanhamento de atividades.',
     details: 'O DSTOP é um aplicativo inteligente de gerenciamento de demandas desenvolvido para otimizar o fluxo de atendimento e acompanhamento das atividades do setor de Pitometria da EMBASA. A solução automatiza o controle de SLA (Service Level Agreement) e torna o recebimento e tratamento das informações mais ágil e eficiente, promovendo uma comunicação mais próxima entre a equipe administrativa e os profissionais de campo responsáveis pela execução das demandas. Com isso, o sistema proporciona maior rastreabilidade, rapidez no fluxo operacional e melhor acompanhamento do andamento das atividades designadas.',
     technologies: ['PowerApps', 'SharePoint', 'Power Automate'],
-    images: [
-      mockup_dstop,
-      homeImg_dstop,
-      Session2_dstop,
-      Session3_dstop,
-      Session4_dstop,
-      Session5_dstop,
-      Session6_dstop,
+    images: screensOf('dstop'),
+    captions: [
+      'Abertura do aplicativo',
+      'Entrada com usuário e senha',
+      'Painel de quem programa as demandas',
+      'Atalhos do sistema',
+      'Equipe e o papel de cada pessoa',
+      'Painel de quem executa em campo',
+      'Retorno da demanda, com local, data e fotos',
+      'Registros fotográficos do serviço',
     ],
+    screenRatio: 480 / 998,
     features: [
       'Gestão de chamados com fluxos de aprovação',
       'SLA automatizado e alertas de prazo',
@@ -225,7 +252,6 @@ export const projects: Project[] = [
    details: 'Stoke é um aplicativo de controle de estoque desenvolvido com Power Apps para o almoxarifado da EMBASA. O sistema permite a categorização de itens, movimentações de entrada e saída de materiais, adição de novos produtos e gerenciamento inteligente do estoque de forma intuitiva e prática, diretamente na palma da mão.',
     technologies: ['Power Automate', 'Power BI', 'SharePoint', 'PowerApps'],
     images: [
-      mockup_stoke,
       homeImg_stoke,
       Session2_stoke,
       Session3_stoke,
@@ -256,7 +282,6 @@ export const projects: Project[] = [
     details: 'Desenvolvi o Tratágua, um aplicativo mobile utilizando Power Apps para digitalizar e organizar o controle dos produtos químicos usados nas estações de tratamento da EMBASA. O sistema permite acompanhar de perto a entrada e saída de cada produto, registrar históricos de movimentação e garantir que o uso esteja alinhado com as normas ambientais. Além disso, integrei alertas automáticos para evitar o vencimento de insumos no estoque.',
     technologies: ['PowerApps', 'Power Automate', 'SharePoint'],
     images: [
-      mockup,
       homeImg_tratagua,
       Session2_tratagua,
       Session3_tratagua,

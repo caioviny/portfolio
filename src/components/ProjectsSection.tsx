@@ -5,7 +5,7 @@ import {
 } from 'framer-motion'
 import { ArrowDown, ChevronLeft, ChevronRight, Maximize2, Minimize2, Play } from 'lucide-react'
 import { projects } from '../data/projects'
-import ProjectScreen, { slidesOf } from './ProjectScreen'
+import ProjectScreen from './ProjectScreen'
 import Lightbox from './Lightbox'
 import { documentTop, followPage, leap } from '../lib/leap'
 import { setTone } from '../lib/tone'
@@ -86,7 +86,7 @@ export default function ProjectsSection() {
   const project = projects[active]
   const isOpen = openId === project.id
   useEffect(() => setTone('projetos', project.accent), [project.accent])
-  const slides = slidesOf(project)
+  const slides = project.images
   const total = slides.length + (project.video ? 1 : 0)
 
   useLayoutEffect(() => {
