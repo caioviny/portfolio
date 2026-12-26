@@ -32,8 +32,6 @@ const REACH = [
   { tip: 744, name: 't4', x: 700 }, { tip: 584, name: 't3', x: 540 }, { tip: 414, name: 't2', x: 370 }, { tip: 274, name: 't1', x: 230 },
 ].map(({ tip, name, x }) => ({ tip, action: action(name, PLAY.tap, [x, 188, 1580 - x, 1080], 3, 3) })).filter(r => r.action.sheet)
 const TIP_Y = 788
-/** Aceno, café, pensar e toques: desligados até as folhas saírem com a mão nova. O mouse já está pronto. */
-const GESTURES = false
 const PAUSE = 6500 // ms digitando com as duas mãos entre uma ação e outra
 
 const NAME = ['Caio', 'Tavares']
@@ -175,11 +173,11 @@ export default function HeroSection() {
     // volta a digitar. Entre um ciclo e outro, toma café ou para para pensar.
     const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
     const live = async (stage: NonNullable<typeof desk>) => {
-      if (GESTURES) await stage.perform(WAVE, wait(900))
+      await stage.perform(WAVE, wait(900))
       for (let i = 0; !gone && ROUTINE.length; i++) {
         await stage.browse(MOUSE, wait(PAUSE))
         if (gone) return
-        if (GESTURES) await stage.perform(ROUTINE[i % ROUTINE.length], wait(PAUSE))
+        await stage.perform(ROUTINE[i % ROUTINE.length], wait(PAUSE))
       }
     }
 
@@ -192,7 +190,6 @@ export default function HeroSection() {
       const saving = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData
       if (calm || saving) return
       live(stage).catch(() => {})
-      if (!GESTURES) return
       const buttons = [...intro.querySelectorAll<HTMLElement>('.hero-cta > *')]
       const prepare = () => buttons.forEach(button => { const reach = reachFor(button); if (reach) stage.prepare(reach) })
       setTimeout(prepare, 1500)

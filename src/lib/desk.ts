@@ -8,8 +8,8 @@ import { MouseHand } from './mouse'
 export const ART = { width: 2400, height: 1350, hair: 308, desk: 1066 }
 // Recortes dentro da arte, em pixels: x, y, largura, altura.
 const BOARD = [940, 1060, 480, 216] // teclado e mãos em descanso, com 2,5 vezes mais pontos que o resto da arte
-const LEFT = [1224, 1062, 184, 150] // mão esquerda dele (à direita de quem vê)
-const RIGHT = [988, 1062, 184, 150]
+const LEFT = [1224, 1062, 184, 162] // mão esquerda dele (à direita de quem vê)
+const RIGHT = [988, 1062, 184, 162]
 const FRONT = [872, 872, 680, 404] // onde os antebraços se mexem: o fundo sem eles e o recorte das mangas
 /** Cotovelo e punho de cada braço: do cotovelo, parado, ao punho, que acompanha a mão. */
 const LEFT_ARM = [1479.2, 1034.3, 1344.4, 1133]
