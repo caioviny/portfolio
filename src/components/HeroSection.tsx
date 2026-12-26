@@ -15,6 +15,8 @@ import mouth from '../assets/capa/boca.webp'
 import look from '../assets/capa/olhar.webp'
 import zones from '../assets/capa/zonas.png'
 import loose from '../assets/capa/camadas.webp'
+import mess from '../assets/capa/mechas.webp'
+import messGate from '../assets/capa/mechas-area.webp'
 import heads from '../assets/capa/cabeca.json'
 import './hero.css'
 
@@ -188,7 +190,7 @@ export default function HeroSection() {
       }
     }
 
-    createDesk(canvas, { plate, board, left, right, bare, sleeves, eyes, mouth, look, zones, loose, head: heads.parado }, () => gone).then(stage => {
+    createDesk(canvas, { plate, board, left, right, bare, sleeves, eyes, mouth, look, zones, loose, mess, messGate, head: heads.parado }, () => gone).then(stage => {
       if (gone || !stage) return
       desk = stage
       draw(0)

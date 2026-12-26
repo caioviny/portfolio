@@ -4,7 +4,6 @@
  */
 export interface Patch { x: number; y: number; step: number; cols: number; rows: number; /** alcance do deslocamento, em pixels */ reach: number }
 export const SHIRT: Patch = { x: 860, y: 556, step: 11, cols: 62, rows: 56, reach: 32 }
-export const HAIR: Patch = { x: 1040, y: 252, step: 10, cols: 32, rows: 24, reach: 48 }
 export const MAP: Patch = { x: 30, y: 1140, step: 12, cols: 60, rows: 16, reach: 32 }
 /** Inclinação máxima guardada na textura. */
 export const SLOPE = 1.6
@@ -170,105 +169,74 @@ export class Shirt extends Mesh {
   protected rest() { super.rest(); this.w.fill(0); this.dw.fill(0); this.au.fill(0); this.av.fill(0); this.aw.fill(0) }
 }
 
-/** Cabelo: a raiz fica presa, as mechas vão com o dedo, cada uma um pouco diferente, e param bagunçadas até ele ajeitar. */
-export class Hair extends Mesh {
-  private au: Float32Array
-  private av: Float32Array
-  private tuft: Float32Array
+/** Jeitos de bagunçar, na ordem das linhas da folha: para a direita de quem vê, para a esquerda, para cima e embolado. */
+const RIGHT = 0, LEFT = 1, UP = 2, TANGLE = 3
+const LAST = 8
 
-  constructor(loose: Loose) {
-    super(HAIR, loose)
-    const { cols } = this.at, list = () => new Float32Array(this.n)
-    this.au = list(); this.av = list(); this.tuft = list()
-    for (let k = 0; k < this.n; k++) this.tuft[k] = 1 + 0.75 * noise((k % cols) * 1.05, Math.floor(k / cols) * 0.8)
-  }
+/**
+ * Cabelo: os cachos do modelo foram simulados fio a fio enquanto dedos passavam por eles, e a folha guarda 8 quadros de
+ * cada jeito de bagunçar (os dedos entram, mexem, saem e o cabelo assenta desarrumado). Aqui se decide em que quadro ele
+ * está: o clique passa por todos, arrastar acompanha a mão, e pentear volta pelo mesmo caminho.
+ */
+export class Mane {
+  /** Jeito atual e o anterior, com o quadro de cada um e a passagem de um para o outro. */
+  now = TANGLE
+  before = TANGLE
+  phase = 0
+  past = 0
+  blend = 1
+  private goal = 0
+  private hand: { x: number; y: number; since: number; still: number; dx: number; dy: number } | null = null
+  private turn = 0
 
-  /** Quanto está bagunçado: o maior deslocamento que ficou. */
-  get mess() {
-    let most = 0
-    for (let k = 0; k < this.n; k++) most = Math.max(most, Math.hypot(this.au[k], this.av[k]) * this.free[k])
-    return most
-  }
-  grab(x: number, y: number) { super.grab(x, y); this.ruffle(x, y, 24); this.next = 0.2 }
-  private next = 0
-  private shake = 0
-  /** Passa os dedos e desarruma: cada mecha em volta vai para um lado, e fica. */
-  private ruffle(x: number, y: number, force: number) {
-    const { au, av, free, at: { cols, step } } = this, seed = ++this.shake * 2.3
-    for (let k = 0; k < this.n; k++) {
-      if (free[k] < 0.01) continue
-      const c = k % cols, r = (k - c) / cols, dx = this.at.x + c * step - x, dy = this.at.y + r * step - y
-      // umas mechas levantam, outras caem para o lado: é a diferença entre vizinhas que parece desarrumado
-      const near = force * Math.exp(-((Math.hypot(dx, dy) / 84) ** 2))
-      const side = Math.sin(c * 1.25 + r * 0.35 + seed) + 0.6 * Math.sin(c * 0.6 - r * 0.9 - seed * 1.7)
-      const rise = Math.sin(c * 1.05 - r * 0.25 + seed * 1.9) + 0.5 * Math.sin(c * 1.9 + r * 0.5 - seed)
-      au[k] = clamp(au[k] * 0.7 + side * 0.85 * near, -30, 30)
-      av[k] = clamp(av[k] * 0.7 - (rise * 0.75 + 0.28) * near, -36, 22)
-    }
-  }
-  /** Sozinho, o cabelo cede devagar, cada mecha no seu tempo. */
-  settle(dt: number) {
-    for (let k = 0; k < this.n; k++) {
-      const ease = Math.exp(-dt * 0.9 * this.tuft[k])
-      this.au[k] *= ease; this.av[k] *= ease
-    }
-  }
-  /** A mão dele passa por aqui e o cabelo volta ao lugar. */
-  comb(x: number, y: number, radius: number, dt: number) {
-    const { au, av, at: { cols, step }, n } = this
-    for (let k = 0; k < n; k++) {
-      const c = k % cols, r = (k - c) / cols, d = Math.hypot(this.at.x + c * step - x, this.at.y + r * step - y)
-      const fix = Math.exp(-dt * 26 * clamp(1.4 - d / radius, 0, 1))
-      au[k] *= fix; av[k] *= fix
-    }
-  }
+  /** Há algo desarrumado para desenhar. */
+  get on() { return this.phase > 0.01 }
+  get held() { return !!this.hand }
 
-  protected step(dt: number) {
-    const { u, v, du, dv, au, av, free, tuft, hand, n } = this, { x, y, step, cols } = this.at
-    // segurando, os dedos continuam mexendo
-    if (hand && (this.next -= dt) < 0) { this.next = 0.17; this.ruffle(hand.x, hand.y, 15) }
-    const drag = Math.exp(-dt * 7), moving = !!hand && Math.hypot(hand.vx, hand.vy) > 60
-    for (let k = 0; k < n; k++) {
-      if (free[k] < 0.01) continue
-      const c = k % cols, r = (k - c) / cols
-      // cada mecha puxa um pouco as vizinhas
-      const mu = (u[k - 1] + u[k + 1] + u[k - cols] + u[k + cols]) / 4 - u[k], mv = (v[k - 1] + v[k + 1] + v[k - cols] + v[k + cols]) / 4 - v[k]
-      du[k] = (du[k] + ((au[k] - u[k]) * 230 + mu * 260) * dt) * drag
-      dv[k] = (dv[k] + ((av[k] - v[k]) * 230 + mv * 260) * dt) * drag
-      if (hand && moving) {
-        const dx = x + c * step + u[k] * 0.6 - hand.x, dy = y + r * step + v[k] * 0.6 - hand.y, d2 = dx * dx + dy * dy
-        const grip = Math.exp(-d2 / 1500) * tuft[k]
-        if (grip > 0.02) {
-          const slip = clamp(1 - Math.hypot(u[k], v[k]) / 44, 0, 1), g = Math.min(1, grip) * 0.5
-          du[k] += (hand.vx * 0.9 * tuft[k] - du[k]) * g * slip
-          dv[k] += (hand.vy * 0.9 * tuft[k] - dv[k]) * g * slip
-          // só encostar já levanta umas mechas
-          const lift = grip * Math.max(0, 1 - hand.since / 0.16) * 900 * dt, d = Math.sqrt(d2) + 8
-          du[k] += (dx / d) * lift * 1.4
-          dv[k] += (dy / d - 0.7) * lift
-          const stay = Math.min(1, dt * 14) * Math.min(1, grip)
-          au[k] += (u[k] * 0.86 - au[k]) * stay
-          av[k] += (v[k] * 0.86 - av[k]) * stay
-        }
-      }
-    }
-    if (hand) { hand.vx *= 0.6; hand.vy *= 0.6 }
-    for (let k = 0; k < n; k++) { u[k] += du[k] * dt * (free[k] > 0.01 ? 1 : 0); v[k] += dv[k] * dt * (free[k] > 0.01 ? 1 : 0) }
+  private use(way: number) {
+    if (way === this.now) return
+    this.before = this.now
+    this.past = this.phase
+    this.now = way
+    this.phase = Math.min(this.phase, 4) // continua do mesmo tanto de bagunça, só que para o outro lado
+    this.blend = 0
+  }
+  grab(x: number, y: number) {
+    this.hand = { x, y, since: 0, still: 0, dx: 0, dy: 0 }
+    // cada clique desarruma de um jeito diferente
+    this.use([TANGLE, UP, x < 1194 ? RIGHT : LEFT, TANGLE, x < 1194 ? LEFT : RIGHT, UP][this.turn++ % 6])
+    if (this.phase > 5) this.phase = 3
+    this.goal = LAST
+  }
+  move(x: number, y: number) {
+    const { hand } = this
+    if (!hand) return
+    const far = Math.hypot(x - hand.x, y - hand.y)
+    hand.dx = hand.dx * 0.8 + (x - hand.x); hand.dy = hand.dy * 0.8 + (y - hand.y)
+    if (Math.hypot(hand.dx, hand.dy) > 14) this.use(Math.abs(hand.dx) > Math.abs(hand.dy) * 0.8 ? (hand.dx > 0 ? RIGHT : LEFT) : hand.dy < 0 ? UP : TANGLE)
+    this.phase = Math.max(this.phase, Math.min(6, this.phase + far / 20))
+    if (far > 1.5) hand.still = 0
+    hand.x = x; hand.y = y
+  }
+  release() { this.hand = null }
+  /** Volta ao penteado; `pace` em quadros por segundo. */
+  settle(dt: number, pace: number) {
+    this.phase = Math.max(0, this.phase - dt * pace)
+    this.goal = this.phase
   }
 
-  protected encode() {
-    const { u, v, free, bytes, n } = this, { cols, reach, step } = this.at
-    let most = 0
-    for (let k = cols; k < n - cols; k++) {
-      const o = k * 4, f = free[k]
-      bytes[o] = byte(u[k] * f, reach); bytes[o + 1] = byte(v[k] * f, reach)
-      // mecha comprimida pega menos luz; esticada, um pouco mais
-      bytes[o + 2] = byte(((u[k + 1] - u[k - 1] + v[k + cols] - v[k - cols]) * f) / (2 * step), SLOPE)
-      most = Math.max(most, Math.abs(u[k]), Math.abs(v[k]))
+  update(dt: number) {
+    const { hand } = this
+    this.blend = Math.min(1, this.blend + dt / 0.13)
+    if (hand) {
+      hand.since += dt
+      hand.still += dt
+      // com a mão parada em cima, os dedos continuam mexendo; quando ela sai, o cabelo assenta desarrumado
+      if (hand.still > 0.34) { this.phase += (4.3 + 1.7 * Math.sin(hand.since * 8) - this.phase) * Math.min(1, dt * 10); return }
+      if (this.phase >= 6) return
     }
-    return most
+    if (this.phase < this.goal) this.phase = Math.min(this.goal, this.phase + dt * 15)
   }
-  protected rest() { super.rest(); this.au.fill(0); this.av.fill(0) }
 }
 
 /** Mapa: papel solto na mesa. O toque faz uma onda que corre até as pontas, e arrastar leva a folha um pouco. */

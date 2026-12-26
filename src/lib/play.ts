@@ -3,7 +3,7 @@
  * olhos piscam, o cabelo bagunça, a caneca e o vaso balançam, o papel ondula e as teclas afundam. Quem desenha é lib/desk.ts.
  */
 import zones from '../assets/capa/zonas.json'
-import { Hair, Mug, Paper, Shirt } from './fabric'
+import { Mane, Mug, Paper, Shirt } from './fabric'
 
 export type Zone = 'nada' | 'camisa' | 'cabelo' | 'mao-esquerda' | 'mao-direita' | 'olho-direito' | 'olho-esquerdo' | 'caneca' | 'mapa' | 'mouse' | 'teclado' | 'tela' | 'folhas' | 'vaso'
 const NAMES: Zone[] = ['nada', 'camisa', 'cabelo', 'mao-esquerda', 'mao-direita', 'olho-direito', 'olho-esquerdo', 'caneca', 'mapa', 'mouse', 'teclado', 'tela', 'folhas', 'vaso']
@@ -29,7 +29,7 @@ export const SCREEN_MAP = flatten(zones.tela)
 
 export class Play {
   readonly shirt: Shirt
-  readonly hair: Hair
+  readonly hair = new Mane()
   readonly paper = new Paper()
   readonly mug = new Mug(1746, 0.95, 230, 2.6)
   readonly pot = new Mug(148, 0.6, 170, 3.4)
@@ -63,7 +63,7 @@ export class Play {
       return top + (low - top) * (r - j)
     }
     this.shirt = new Shirt(loose)
-    this.hair = new Hair(loose)
+    
   }
 
   zone(x: number, y: number): Zone {
@@ -99,7 +99,7 @@ export class Play {
   }
   drag(x: number, y: number, dt: number) {
     if (this.held === 'camisa') this.shirt.move(x, y, dt)
-    else if (this.held === 'cabelo') { this.hair.move(x, y, dt); this.ruffled = this.time }
+    else if (this.held === 'cabelo') { this.hair.move(x, y); this.ruffled = this.time }
     else if (this.held === 'mapa') this.paper.move(x, y, dt)
     else if (this.held === 'caneca') this.mug.move(x)
     else if (this.held === 'vaso') this.pot.move(x)
@@ -121,8 +121,9 @@ export class Play {
 
   update(time: number, dt: number) {
     this.time = time
-    // sem ninguém mexendo, os cachos voltam ao lugar aos poucos
-    if (this.ruffled >= 0 && this.held !== 'cabelo' && time - this.ruffled > 5) this.hair.settle(dt)
+    this.hair.update(dt)
+    // se ele não puder se pentear, os cachos assentam sozinhos
+    if (this.ruffled >= 0 && this.held !== 'cabelo' && time - this.ruffled > 14 && this.hair.on) this.hair.settle(dt, 6)
     this.mug.update(dt)
     this.pot.update(dt)
     const { leaf } = this
