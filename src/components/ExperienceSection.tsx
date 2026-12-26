@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { ChevronRight } from 'lucide-react'
 import { milestones } from '../data/experiences'
 import { Ground, type Rgb } from '../lib/ground'
 import { Path } from '../lib/path'
 import { Alive } from '../lib/alive'
+import { Sheets, type Sheet } from '../lib/sheets'
+import { LEG, RAMP, STRIDE, Walker } from '../lib/walk'
 import { gestureAt, idleAt, idleScript, PULL, TOUCH_SIDE, TOUCH_UP, type Gesture } from '../lib/idle'
 import { setTone } from '../lib/tone'
 import './experience.css'
@@ -36,23 +38,25 @@ import coffee3 from '../assets/corrida/cafe-3.webp'
  * Quadros renderizados em Blender. A caminhada é toda guiada pela distância percorrida:
  * parado → saída → ciclos do passo → parada → parado. Nada é misturado por transparência.
  */
-const RUN = [run0, run1, run2, run3]
-const MOVE = [move0, move1, move2, move3]
-const STILL = [still0, still1, still2, still3]
-const SCENERY = [scenery0, scenery1, scenery2]
-/** Parado: respira, pisca e dá tchau; o adulto também toma café. O menino não toma. */
-const LIVE = [live0, live1, live2, live3]
-const extra = import.meta.glob<string>('../assets/corrida/{gestos,volta}-*.webp', { eager: true, query: '?url', import: 'default' })
-const GESTURE = milestones.map((_, i) => extra[`../assets/corrida/gestos-${i}.webp`])
-/** Saída e parada andando de volta, para a esquerda. */
-const BACK = milestones.map((_, i) => extra[`../assets/corrida/volta-${i}.webp`])
-const COFFEE = [undefined, coffee1, coffee2, coffee3]
+const walk = (src: string): Sheet => ({ src, width: 480, height: 750 })
 /** Quadros parados têm resolução maior; as folhas trazem só do quadril para cima, a partir de (x, topo da fase). */
 const PLATE_W = 900, PLATE_H = 964
-const LIVE_COLS = 6
+const LIVE_W = 680
 const LIVE_LEFT = { live: 145, coffee: 145, gesture: 40 }
 const LIVE_TOP = [180, 0, 0, 0]
 const LIVE_H = [511, 614, 614, 614]
+const half = (src: string | undefined, i: number): Sheet | undefined => (src ? { src, width: LIVE_W, height: LIVE_H[i] } : undefined)
+const RUN = [run0, run1, run2, run3].map(walk)
+const MOVE = [move0, move1, move2, move3].map(walk)
+const STILL = [still0, still1, still2, still3].map((src): Sheet => ({ src, width: 0, height: 0 }))
+const SCENERY = [scenery0, scenery1, scenery2]
+/** Parado: respira, pisca e dá tchau; o adulto também toma café. O menino não toma. */
+const LIVE = [live0, live1, live2, live3].map(half)
+const extra = import.meta.glob<string>('../assets/corrida/{gestos,volta}-*.webp', { eager: true, query: '?url', import: 'default' })
+const GESTURE = milestones.map((_, i) => half(extra[`../assets/corrida/gestos-${i}.webp`], i))
+/** Saída e parada andando de volta, para a esquerda. */
+const BACK = milestones.map((_, i) => walk(extra[`../assets/corrida/volta-${i}.webp`]))
+const COFFEE = [undefined, coffee1, coffee2, coffee3].map(half)
 /** Onde a mão encosta na legenda, em metros a partir de quem anda: ao lado (computador) e no alto (celular). */
 const HAND_SIDE = [[-0.66, 1.17], [-0.8, 1.39], [-0.84, 1.47], [-0.86, 1.5]]
 const HAND_UP = [[-0.21, 1.325], [-0.22, 1.67], [-0.23, 1.75], [-0.24, 1.785]]
@@ -61,22 +65,17 @@ const CROWN = [[0.05, 1.34, 0.085], [0.06, 1.7, 0.1], [0.06, 1.7, 0.1], [0.06, 1
 /** Centro do corpo dentro do quadro. */
 const BODY = 0.53
 const openProject = (id: string) => window.dispatchEvent(new CustomEvent('abrir-projeto', { detail: id }))
-const RUN_COLS = 7, RUN_ROWS = 4, RUN_FRAMES = 28
+const RUN_FRAMES = 28
 /** Folha de transição: 10 quadros de saída e 10 de parada (o 11º é a pose parada). */
-const MOVE_COLS = 7, MOVE_ROWS = 3, START_FRAMES = 10, STOP_FRAMES = 11
+const START_FRAMES = 10, STOP_FRAMES = 11
 /** As folhas do passo trazem só esta faixa da largura do quadro. */
 const SLICE = { from: 0.1786, size: 0.6857 }
 /** Altura do adulto e linha do chão dentro de cada quadro, em fração da altura do quadro. */
 const PERSON = 0.885
 const GROUND = 0.968
 const HEIGHT = 1.78
-/** Metros de um ciclo (dois passos); entre duas fases cabem exatamente dois ciclos, a saída e a parada. */
-const STRIDE = 1.327
-const RAMP = 0.72
-const LEG = 2 * RAMP + 2 * STRIDE
-/** Tempo de uma fase à outra, e o passo mais apressado que ele dá, em metros por segundo. */
-const STAGE_MS = 3600
-const HURRY = 2.3
+/** Tempo em que a roda do mouse leva a página de uma fase à outra. */
+const STAGE_MS = 1200
 /** Quanto se rola de uma fase à outra, em % da altura da janela. */
 const STEP_VH = 150
 /** Momento do ciclo em que cada pé toca o chão, e quanto ele cai à frente do corpo. */
@@ -98,21 +97,6 @@ const mix = (list: string[], p: number): Rgb => {
   const a = rgb(list[i]), b = rgb(list[i + 1]), t = smooth(0.25, 0.75, p - i)
   return a.map((v, k) => Math.round(v + (b[k] - v) * t)) as Rgb
 }
-/** Acelera, anda em ritmo constante e para. */
-const pace = (t: number, ramp = 0.23) => {
-  const v = 1 / (1 - ramp)
-  if (t < ramp) return (v * t * t) / (2 * ramp)
-  if (t > 1 - ramp) return 1 - (v * (1 - t) ** 2) / (2 * ramp)
-  return v * (t - ramp / 2)
-}
-
-const load = (src: string | undefined) => new Promise<HTMLImageElement>((ok, fail) => {
-  if (!src) { fail(); return }
-  const img = new Image()
-  img.onload = () => img.decode().then(() => ok(img), () => ok(img))
-  img.onerror = fail
-  img.src = src
-})
 
 export default function ExperienceSection() {
   const trackRef = useRef<HTMLElement>(null)
@@ -136,34 +120,8 @@ export default function ExperienceSection() {
   useEffect(() => setTone('experiencia', INK[active]), [active])
   const toggle = () => touch.current(() => { setOpen(v => !v); setTapped(n => n + 1) })
 
-  const travel = useRef(0)
-  const scrollToStage = useCallback((i: number) => {
-    const track = trackRef.current
-    if (!track) return
-    cancelAnimationFrame(travel.current)
-    travel.current = 0
-    const from = window.scrollY
-    const step = (track.offsetHeight - window.innerHeight) / LAST
-    const distance = track.offsetTop + step * i - from
-    const stages = Math.abs(distance) / step
-    if (reduceMotion || stages < 0.004) { window.scrollTo({ top: from + distance, behavior: 'instant' }); return }
-    const duration = Math.min(2.2 * STAGE_MS, Math.max(600, stages * STAGE_MS))
-    const begin = performance.now()
-    const tick = (now: number) => {
-      const t = clamp((now - begin) / duration)
-      window.scrollTo({ top: from + distance * pace(t), behavior: 'instant' })
-      travel.current = t < 1 ? requestAnimationFrame(tick) : 0
-    }
-    travel.current = requestAnimationFrame(tick)
-  }, [reduceMotion])
-
-  // Qualquer gesto da pessoa assume o controle na hora.
-  useEffect(() => {
-    const stop = () => { cancelAnimationFrame(travel.current); travel.current = 0 }
-    const events = ['wheel', 'touchstart', 'keydown'] as const
-    events.forEach(e => window.addEventListener(e, stop, { passive: true }))
-    return () => { stop(); events.forEach(e => window.removeEventListener(e, stop)) }
-  }, [])
+  /** Leva até uma fase; `step` anda uma para a frente ou para trás. A rolagem só escolhe a fase: o passo é dele. */
+  const guide = useRef<{ go(stage: number): void; step(way: 1 | -1): void }>({ go() {}, step() {} })
 
   useEffect(() => {
     const track = trackRef.current!, stage = stageRef.current!, canvas = canvasRef.current!
@@ -189,42 +147,116 @@ export default function ExperienceSection() {
     plate.height = PLATE_H
     const plateCtx = plate.getContext('2d')!
     let plateKey = ''
-    const runs: (HTMLImageElement | undefined)[] = []
-    const moves: (HTMLImageElement | undefined)[] = []
-    const stills: (HTMLImageElement | undefined)[] = []
-    const lives: (HTMLImageElement | undefined)[] = []
-    const coffees: (HTMLImageElement | undefined)[] = []
-    const asked: boolean[] = []
+    const sheets = new Sheets()
+    const walker = new Walker()
+    const coarse = window.matchMedia('(pointer: coarse)').matches
+    let kept = -1, waiting = 0
     let restStage = -1, restStart = 0, restShown: number | null = null
     let script = idleScript(false, true)
-    const gestures: (HTMLImageElement | undefined)[] = []
-    const backs: (HTMLImageElement | undefined)[] = []
     let acting: { gesture: Gesture; start: number; done?: () => void } | null = null
     let aliveSince = 0, pulled = false, handFor = 0
-    let requested = false
     let frame = 0, last = 0, visible = false
-    let position = -1, facing = 1, shown = 0
+    let facing = 1, shown = 0
+    // rolagem: `fresh` pede para já aparecer na fase certa; `base` é a fase em que o gesto atual começou
+    let fresh = true, entering = true, touching = false, base = 0, lastY = -1, lastRaw = 0, scrolled = 0
     let stacked = false
-    let w = 0, h = 0, unit = 1, segment = 1, footY = 0, floorTop = 0, floorScale = 1, runnerX = 0
+    let w = 0, h = 0, unit = 1, segment = 1, footY = 0, floorTop = 0, floorScale = 1, runnerX = 0, dpr = 1
 
-    const request = async () => {
-      if (requested) return
-      requested = true
-      await Promise.all(STILL.map((src, i) => load(src).then(img => { stills[i] = img }, () => {})))
-      for (let i = 0; i <= LAST; i++) {
-        await Promise.all([
-          load(MOVE[i]).then(img => { moves[i] = img }, () => {}),
-          load(RUN[i]).then(img => { runs[i] = img }, () => {}),
-        ])
+    /** O que é preciso para andar da fase `i` à vizinha `k`, em ordem de uso. */
+    const steps = (i: number, k: number) => {
+      const edge = k > i ? MOVE : BACK
+      return k < 0 || k > LAST ? [] : [STILL[i], edge[i], RUN[i], RUN[k], edge[k], STILL[k]]
+    }
+    /** Deixa prontas as folhas em volta de uma fase: os passos para a frente, a vida parada e os passos para trás. */
+    const arrange = (i: number) => {
+      if (kept === i) return
+      kept = i
+      if (i < 0 || reduceMotion) { sheets.keep(STILL); return }
+      sheets.keep([
+        STILL[i], MOVE[i], ...steps(i, i + 1), LIVE[i], BACK[i], ...steps(i, i - 1),
+        i === LAST || !coarse ? GESTURE[i] : undefined, COFFEE[i], ...STILL,
+      ])
+    }
+    const ready = (from: number, to: number) => {
+      // espera as folhas do caminho; se demorar demais, vai com o que tiver
+      waiting ||= last
+      if (reduceMotion || sheets.has(steps(from, to)) || last - waiting > 2500) { waiting = 0; return true }
+      arrange(from)
+      return false
+    }
+
+    const place = (stage: number) => {
+      window.scrollTo({ top: track.offsetTop + ((track.offsetHeight - h) / LAST) * stage, behavior: 'instant' })
+      lastY = window.scrollY
+      lastRaw = stage
+    }
+    /** A tela está presa enquanto ele anda: a rolagem pode ir direto para a fase, sem mexer em nada à vista. */
+    const go = (stage: number) => { walker.goal = clamp(stage, 0, LAST); entering = false; place(walker.goal) }
+    guide.current = { go, step: way => go(walker.goal + way) }
+
+    // Celular: uma passada de dedo é um pedido de "próxima fase", curta ou longa. Nas pontas a página rola normalmente.
+    let swipe: { x: number; y: number; done: boolean; held: boolean } | null = null
+    const pinned = () => { const raw = rawAt(window.scrollY); return raw > -0.01 && raw < LAST + 0.01 }
+    const rawAt = (y: number) => ((y - track.offsetTop) / (track.offsetHeight - h)) * LAST
+    const down = (e: TouchEvent) => {
+      touching = true
+      base = walker.goal
+      const inside = e.touches.length === 1 && pinned() && stage.contains(e.target as Node)
+      swipe = inside ? { x: e.touches[0].clientX, y: e.touches[0].clientY, done: false, held: false } : null
+    }
+    const drift = (e: TouchEvent) => {
+      if (!swipe || e.touches.length !== 1) return
+      const dx = swipe.x - e.touches[0].clientX, dy = swipe.y - e.touches[0].clientY
+      if (!swipe.held) {
+        const way = Math.sign(dy)
+        if (!way || Math.abs(dx) > Math.abs(dy)) return
+        if (walker.goal + way < 0 || walker.goal + way > LAST || !e.cancelable) { swipe = null; return }
+        swipe.held = true
       }
-      // a vida parada vem depois: andar primeiro
-      for (let i = 0; i <= LAST; i++) {
-        await Promise.all([
-          load(LIVE[i]).then(img => { lives[i] = img }, () => {}),
-          load(GESTURE[i]).then(img => { gestures[i] = img }, () => {}),
-        ])
+      if (e.cancelable) e.preventDefault()
+      if (swipe.done || Math.abs(dy) < 18) return
+      swipe.done = true
+      go(walker.goal + Math.sign(dy))
+    }
+    const up = () => { touching = false; swipe = null; scrolled = performance.now() }
+    if (coarse) {
+      window.addEventListener('touchstart', down, { passive: true })
+      window.addEventListener('touchmove', drift, { passive: false })
+      window.addEventListener('touchend', up, { passive: true })
+      window.addEventListener('touchcancel', up, { passive: true })
+    }
+
+    /** Lê a rolagem que não passou por um gesto (roda do mouse, teclado, embalo do dedo) e escolhe a fase. */
+    const follow = (now: number) => {
+      const y = window.scrollY, raw = rawAt(y), before = lastRaw
+      if (y !== lastY) scrolled = now
+      lastY = y
+      lastRaw = raw
+      const near = Math.round(clamp(raw, 0, LAST))
+      if (fresh || 'leap' in document.documentElement.dataset) { fresh = false; entering = true; base = near; walker.place(near); return }
+      if (raw < -0.002 || raw > LAST + 0.002) {
+        // fora da parte presa: quem voltar por aqui o encontra na ponta certa
+        const end = raw < 0 ? 0 : LAST
+        if (coarse && !entering && !touching && end !== base && walker.goal !== base) { place(end + (end ? -0.1 : 0.1)); return }
+        entering = true
+        base = walker.goal = end
+        return
       }
-      for (let i = 0; i <= LAST; i++) await load(BACK[i]).then(img => { backs[i] = img }, () => {})
+      const quiet = !touching && now - scrolled > (coarse ? 140 : 700)
+      if (quiet) {
+        entering = false
+        base = walker.goal
+        if (Math.abs(raw - walker.goal) > 0.002) place(walker.goal)
+        return
+      }
+      if (raw === before) return
+      if (coarse) {
+        // chegando com embalo, ele espera na ponta; depois, cada gesto vale uma fase
+        const way = Math.sign(raw - base)
+        if (!entering && Math.abs(raw - base) > 0.06) walker.goal = clamp(base + way, 0, LAST)
+        if (!touching && Math.abs(raw - walker.goal) > 0.3) place(walker.goal + (walker.goal === LAST ? -0.1 : walker.goal === 0 ? 0.1 : 0))
+      } else if (raw > before && raw > walker.goal + 0.02) walker.goal = Math.min(LAST, Math.ceil(raw - 0.02))
+      else if (raw < before && raw < walker.goal - 0.02) walker.goal = Math.max(0, Math.floor(raw + 0.02))
     }
 
     const measure = () => {
@@ -241,7 +273,7 @@ export default function ExperienceSection() {
       stage.style.setProperty('--floor', `${h - footY}px`)
       stage.style.setProperty('--runner', `${runnerX}px`)
       const frameH = (unit * HEIGHT) / PERSON
-      const dpr = window.devicePixelRatio || 1
+      dpr = window.devicePixelRatio || 1
       const box = { h: frameH, w: (frameH * 840) / 900 }
       // cada ponto do desenho cai exatamente em um ponto da tela: nada é reamostrado pelo navegador
       canvas.width = 2 * Math.round(Math.min(1200, box.w * dpr) / 2)
@@ -267,48 +299,52 @@ export default function ExperienceSection() {
       const dw = W * scale, dh = H * scale
       const dx = (W - dw) / 2, dy = H * GROUND * (1 - scale)
       // o passo de volta é o mesmo, espelhado em torno do corpo
-      const cell = (img: HTMLImageElement | undefined, n: number, cols: number, rows: number, mirror = facing < 0) => {
-        if (!img) return false
+      const cell = (sheet: Sheet, n: number, mirror = facing < 0) => {
+        const draw = sheets.get(sheet)
+        if (!draw) return false
         ctx.save()
         if (mirror) { ctx.translate(2 * (dx + BODY * dw), 0); ctx.scale(-1, 1) }
-        const cw = img.naturalWidth / cols, ch = img.naturalHeight / rows
-        ctx.drawImage(img, (n % cols) * cw, Math.floor(n / cols) * ch, cw, ch, dx + SLICE.from * dw, dy, SLICE.size * dw, dh)
+        draw(ctx, n, dx + SLICE.from * dw, dy, SLICE.size * dw, dh)
         ctx.restore()
         return true
       }
       if (!reduceMotion) {
         if (u > 0 && u < RAMP) {
           const n = Math.round(Math.sqrt(u / RAMP) * (START_FRAMES + 1)) - 1
-          if (n >= 0 && n < START_FRAMES && facing < 0 && cell(backs[i], n, MOVE_COLS, MOVE_ROWS, false)) return
-          if (n >= 0 && n < START_FRAMES && cell(moves[i], n, MOVE_COLS, MOVE_ROWS)) return
-          if (n >= START_FRAMES && cell(runs[i], 0, RUN_COLS, RUN_ROWS)) return
+          if (n >= 0 && n < START_FRAMES && facing < 0 && cell(BACK[i], n, false)) return
+          if (n >= 0 && n < START_FRAMES && cell(MOVE[i], n)) return
+          if (n >= START_FRAMES && cell(RUN[i], 0)) return
         } else if (u >= RAMP && u < LEG - RAMP) {
           const cycle = ((u - RAMP) / STRIDE) % 1
-          if (cell(runs[i], Math.floor(cycle * RUN_FRAMES) % RUN_FRAMES, RUN_COLS, RUN_ROWS)) return
+          if (cell(RUN[i], Math.floor(cycle * RUN_FRAMES) % RUN_FRAMES)) return
         } else if (u >= LEG - RAMP && u < LEG) {
           const n = Math.round((1 - Math.sqrt((LEG - u) / RAMP)) * STOP_FRAMES) - 1
-          if (n < 0 && cell(runs[i], 0, RUN_COLS, RUN_ROWS)) return
-          if (n >= 0 && n < STOP_FRAMES - 1 && facing < 0 && cell(backs[i], START_FRAMES + n, MOVE_COLS, MOVE_ROWS, false)) return
-          if (n >= 0 && n < STOP_FRAMES - 1 && cell(moves[i], START_FRAMES + n, MOVE_COLS, MOVE_ROWS)) return
+          if (n < 0 && cell(RUN[i], 0)) return
+          if (n >= 0 && n < STOP_FRAMES - 1 && facing < 0 && cell(BACK[i], START_FRAMES + n, false)) return
+          if (n >= 0 && n < STOP_FRAMES - 1 && cell(MOVE[i], START_FRAMES + n)) return
         }
       }
-      const pose = stills[i]
+      const pose = sheets.get(STILL[i])
       if (!pose) return
       const seconds = (last - restStart) / 1000
       const moment = reduceMotion || restStage !== i ? null
         : acting ? gestureAt(acting.gesture, (last - acting.start) / 1000) : idleAt(script, seconds)
-      const sheet = moment && { still: undefined, live: lives[i], coffee: coffees[i], gesture: gestures[i] }[moment.sheet]
+      const sheet = moment && { still: undefined, live: sheets.get(LIVE[i]), coffee: sheets.get(COFFEE[i]), gesture: sheets.get(GESTURE[i]) }[moment.sheet]
       const key = `${i}:${sheet ? moment!.sheet + moment!.frame : 'still'}`
       if (key !== plateKey) {
         plateKey = key
         plateCtx.clearRect(0, 0, PLATE_W, PLATE_H)
         if (moment && sheet) {
           // pernas da pose parada; do quadril para cima, o quadro da folha (as últimas linhas dele esmaecem)
-          const cw = sheet.naturalWidth / LIVE_COLS, ch = LIVE_H[i]
-          const cut = LIVE_TOP[i] + ch - 15
-          plateCtx.drawImage(pose, 0, cut, PLATE_W, PLATE_H - cut, 0, cut, PLATE_W, PLATE_H - cut)
-          plateCtx.drawImage(sheet, (moment.frame % LIVE_COLS) * cw, Math.floor(moment.frame / LIVE_COLS) * ch, cw, ch, LIVE_LEFT[moment.sheet as 'live'], LIVE_TOP[i], cw, ch)
-        } else plateCtx.drawImage(pose, 0, 0, PLATE_W, PLATE_H)
+          const cut = LIVE_TOP[i] + LIVE_H[i] - 15
+          plateCtx.save()
+          plateCtx.beginPath()
+          plateCtx.rect(0, cut, PLATE_W, PLATE_H - cut)
+          plateCtx.clip()
+          pose(plateCtx, 0, 0, 0, PLATE_W, PLATE_H)
+          plateCtx.restore()
+          sheet(plateCtx, moment.frame, LIVE_LEFT[moment.sheet as 'live'], LIVE_TOP[i], LIVE_W, LIVE_H[i])
+        } else pose(plateCtx, 0, 0, 0, PLATE_W, PLATE_H)
       }
       const bent = alive?.draw(plate, key, W, H, {
         ground: GROUND, metres: HEIGHT / PERSON, scale, tall: TALL[i] / GROWTH[i],
@@ -338,7 +374,7 @@ export default function ExperienceSection() {
     /** `from` pula o começo do gesto quando a página já está subindo. */
     const pull = (from: number) => {
       pulled = true
-      if (reduceMotion || restStage !== LAST || !gestures[LAST]) return 0
+      if (reduceMotion || restStage !== LAST || !sheets.get(GESTURE[LAST])) return 0
       acting?.done?.()
       acting = { gesture: PULL, start: performance.now() - from * 1000 }
       return PULL.contact * 1000
@@ -348,7 +384,7 @@ export default function ExperienceSection() {
 
     touch.current = done => {
       const gesture = stacked ? TOUCH_UP : TOUCH_SIDE
-      if (reduceMotion || restStage < 0 || !(stacked ? lives : gestures)[restStage]) { done(); return }
+      if (reduceMotion || restStage < 0 || !sheets.get((stacked ? LIVE : GESTURE)[restStage])) { done(); return }
       if (acting) return // um toque de cada vez
       acting = { gesture, start: performance.now(), done }
     }
@@ -357,15 +393,16 @@ export default function ExperienceSection() {
       if (!worldRef.current) return
       const dt = clamp((now - last) / 1000, 0.001, 0.05)
       last = now
-      const target = clamp((window.scrollY - track.offsetTop) / (track.offsetHeight - h)) * LAST
-      // salto pelo menu ou pela barra de rolagem: ele já aparece na fase certa, sem andar até lá
-      const jumped = position < 0 || Math.abs(target - position) > 1.6
-      const before = jumped ? target : position
-      // segue a rolagem com calma: por mais rápido que se role, ele continua andando, nunca corre
-      const most = (HURRY * dt) / LEG
-      position = jumped || reduceMotion ? target : before + clamp((target - before) * (1 - Math.exp(-dt * 7)), -most, most)
-      if (Math.abs(target - position) < 0.0012) position = target
-      position = clamp(position, 0, LAST)
+      // o Safari às vezes monta a página fora da tela com densidade 1: mede de novo quando o valor certo aparece
+      if (dpr !== (window.devicePixelRatio || 1)) measure()
+      const jumped = fresh || 'leap' in document.documentElement.dataset
+      follow(now)
+      const from = walker.position
+      if (reduceMotion) walker.place(walker.goal)
+      else walker.advance(dt, ready)
+      const { position } = walker, before = jumped ? position : from
+      // no meio do caminho já vai buscando as folhas da próxima fase
+      if (walker.walking && Math.round(position) !== kept && !Number.isInteger(position)) arrange(Math.round(position))
 
       const metres = (position - before) * LEG
       if (Math.abs(metres) > 0.0005) facing = metres < 0 ? -1 : 1
@@ -388,7 +425,7 @@ export default function ExperienceSection() {
       }
 
       // parado em uma fase: começa a vida própria
-      const stop = position === target && Math.abs(position - Math.round(position)) < 0.0005 ? Math.round(position) : -1
+      const stop = walker.walking ? -1 : position
       if (stop !== restStage) {
         restStage = stop
         restStart = aliveSince = now
@@ -397,8 +434,7 @@ export default function ExperienceSection() {
         if (stop < 0) setOpen(false)
         else {
           script = idleScript(!!COFFEE[stop], true)
-          const cup = COFFEE[stop]
-          if (cup && !asked[stop]) { asked[stop] = true; load(cup).then(img => { coffees[stop] = img }, () => {}) }
+          arrange(stop)
         }
       }
       // gesto em andamento: avisa quando a mão encosta e, no fim, volta ao descanso
@@ -482,51 +518,19 @@ export default function ExperienceSection() {
     measure()
     const resize = new ResizeObserver(measure)
     resize.observe(stage)
-    const near = new IntersectionObserver(([e]) => { if (e.isIntersecting) { request(); near.disconnect() } }, { rootMargin: '150% 0px' })
+    // longe daqui, só as poses paradas ficam na memória
+    const near = new IntersectionObserver(([e]) => arrange(e.isIntersecting ? walker.goal : -1), { rootMargin: '150% 0px' })
     near.observe(track)
     const seen = new IntersectionObserver(([e]) => {
       const was = visible
       visible = e.isIntersecting
-      if (visible && !was) { position = -1; last = performance.now(); frame = requestAnimationFrame(render) }
+      if (visible && !was) { fresh = true; last = performance.now(); frame = requestAnimationFrame(render) }
     })
     seen.observe(track)
-    return () => { stage.removeEventListener('pointermove', hover); stage.removeEventListener('pointerleave', unhover); track.removeEventListener('saindo', leaving); cancelAnimationFrame(frame); visible = false; alive?.dispose(); resize.disconnect(); near.disconnect(); seen.disconnect() }
+    return () => { stage.removeEventListener('pointermove', hover); stage.removeEventListener('pointerleave', unhover); track.removeEventListener('saindo', leaving); window.removeEventListener('touchstart', down); window.removeEventListener('touchmove', drift); window.removeEventListener('touchend', up); window.removeEventListener('touchcancel', up); sheets.dispose(); cancelAnimationFrame(frame); visible = false; alive?.dispose(); resize.disconnect(); near.disconnect(); seen.disconnect() }
   }, [reduceMotion])
 
-  // Ao soltar o dedo ou o mouse no meio do caminho, segue até a fase para onde estava indo.
-  const settle = useRef<() => void>(() => {})
-  useEffect(() => {
-    let timer = 0, touching = false, from = 0
-    const where = () => {
-      const track = trackRef.current!
-      return ((window.scrollY - track.offsetTop) / (track.offsetHeight - window.innerHeight)) * LAST
-    }
-    const go = () => {
-      if (travel.current) return // já está indo para uma fase
-      const p = where()
-      if (touching || p <= 0 || p >= LAST || Math.abs(p - Math.round(p)) < 0.01) { from = Math.round(clamp(p, 0, LAST)); return }
-      const next = p > from + 0.12 ? Math.ceil(p) : p < from - 0.12 ? Math.floor(p) : from
-      scrollToStage(next)
-    }
-    const later = () => { clearTimeout(timer); timer = window.setTimeout(go, 130) }
-    settle.current = later
-    if (!window.matchMedia('(pointer: coarse)').matches) return () => clearTimeout(timer)
-    const down = () => { touching = true; from = Math.round(clamp(where(), 0, LAST)) }
-    const up = () => { touching = false; later() }
-    window.addEventListener('scroll', later, { passive: true })
-    window.addEventListener('touchstart', down, { passive: true })
-    window.addEventListener('touchend', up, { passive: true })
-    window.addEventListener('touchcancel', up, { passive: true })
-    return () => {
-      clearTimeout(timer)
-      window.removeEventListener('scroll', later)
-      window.removeEventListener('touchstart', down)
-      window.removeEventListener('touchend', up)
-      window.removeEventListener('touchcancel', up)
-    }
-  }, [scrollToStage])
-
-  /* Arrastar o cenário também faz andar. */
+  /* Arrastar o cenário para o lado também faz andar uma fase. */
   const drag = useRef<{ x: number; id: number } | null>(null)
   const onPointerDown = (e: React.PointerEvent) => {
     if ((e.target as HTMLElement).closest('button, a') || e.button !== 0) return
@@ -534,12 +538,13 @@ export default function ExperienceSection() {
     e.currentTarget.setPointerCapture(e.pointerId)
   }
   const onPointerMove = (e: React.PointerEvent) => {
-    if (!drag.current || drag.current.id !== e.pointerId) return
+    if (drag.current?.id !== e.pointerId) return
     const dx = drag.current.x - e.clientX
-    drag.current.x = e.clientX
-    window.scrollBy({ top: dx * 1.6, behavior: 'instant' })
+    if (Math.abs(dx) < 36) return
+    drag.current = null
+    guide.current.step(dx > 0 ? 1 : -1)
   }
-  const endDrag = () => { if (drag.current) settle.current(); drag.current = null }
+  const endDrag = () => { drag.current = null }
 
   return (
     <section id="experiencia" ref={trackRef} className="xp-track" data-snap-steps={milestones.length} data-snap-duration={STAGE_MS} style={{ height: `${LAST * STEP_VH + 100}vh` }} aria-label="Experiência profissional">
@@ -615,7 +620,7 @@ export default function ExperienceSection() {
         <nav className="xp-line" aria-label="Etapas da carreira">
           <span className="xp-line-track" aria-hidden="true"><span ref={fillRef} /></span>
           {milestones.map((m, i) => (
-            <button key={m.id} onClick={() => scrollToStage(i)} aria-current={i === active ? 'step' : undefined} aria-label={`${m.year}: ${m.role}, ${m.company}`}>
+            <button key={m.id} onClick={() => guide.current.go(i)} aria-current={i === active ? 'step' : undefined} aria-label={`${m.year}: ${m.role}, ${m.company}`}>
               <i aria-hidden="true" />{m.year}
             </button>
           ))}

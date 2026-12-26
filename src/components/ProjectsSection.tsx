@@ -278,15 +278,17 @@ export default function ProjectsSection() {
     const canvas = groundRef.current!
     const relief = Relief.create(canvas)
     if (!relief) return
-    let frame = 0, last = performance.now(), time = 12, dpr = 1, visible = false
+    let frame = 0, last = performance.now(), time = 12, dpr = 1, density = 0, visible = false
     const fit = () => {
-      dpr = Math.min(window.devicePixelRatio || 1, canvas.clientWidth < 900 ? 2 : 1.5)
+      density = window.devicePixelRatio || 1
+      dpr = Math.min(density, canvas.clientWidth < 900 ? 2 : 1.5)
       canvas.width = Math.round(canvas.clientWidth * dpr)
       canvas.height = Math.round(canvas.clientHeight * dpr)
     }
     const paint = (now: number) => {
       const dt = Math.min(0.1, (now - last) / 1000)
       last = now
+      if (density !== (window.devicePixelRatio || 1)) fit()
       if (!reduceMotion) time += dt
       relief.draw({ time, dt: reduceMotion ? 1 : dt, accent: accent.current, shift: position.get(), sway: pointerX.get(), open: openAmount.get(), dpr })
       if (visible) frame = requestAnimationFrame(paint)

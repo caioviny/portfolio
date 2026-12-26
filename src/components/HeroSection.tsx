@@ -70,6 +70,7 @@ export default function HeroSection() {
     let frame = 0
     let visible = true
     let gone = false
+    let density = 1
 
     const layout = () => {
       const w = section.clientWidth, h = section.clientHeight
@@ -86,7 +87,8 @@ export default function HeroSection() {
       const desk = tall ? free + reach * scale : h - (ART.height - ART.desk) * scale
       const top = desk - ART.desk * scale
       const hair = top + ART.hair * scale
-      const dpr = Math.min(w < 900 ? 3 : 2, window.devicePixelRatio || 1)
+      density = window.devicePixelRatio || 1
+      const dpr = Math.min(w < 900 ? 3 : 2, density)
 
       canvas.width = Math.round(w * dpr)
       canvas.height = Math.round(h * dpr)
@@ -142,6 +144,8 @@ export default function HeroSection() {
       return REACH.find(({ tip }) => tip > x(box.left + 16) && tip < x(box.right - 14))?.action
     }
     const loop = (now: number) => {
+      // o Safari às vezes monta a página com densidade 1 e só depois informa a da tela
+      if (density !== (window.devicePixelRatio || 1)) layout()
       draw(now)
       frame = requestAnimationFrame(loop)
     }

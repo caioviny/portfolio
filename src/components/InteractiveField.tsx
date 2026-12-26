@@ -68,6 +68,7 @@ export default function InteractiveField() {
     let cells: Cell[] = []
     const ripples: Ripple[] = []
     let snippetIndex = 0
+    let density = 1
 
     // Cursor real e cursor suavizado (o suavizado é o que o campo segue).
     const target = { x: -9999, y: -9999, active: false }
@@ -77,7 +78,8 @@ export default function InteractiveField() {
       const rect = parent.getBoundingClientRect()
       width = rect.width
       height = rect.height
-      const dpr = Math.min(window.devicePixelRatio || 1, 2)
+      density = window.devicePixelRatio || 1
+      const dpr = Math.min(density, 2)
       canvas.width = Math.round(width * dpr)
       canvas.height = Math.round(height * dpr)
       canvas.style.width = `${width}px`
@@ -102,6 +104,7 @@ export default function InteractiveField() {
     const radius = () => Math.max(160, Math.min(width, height) * 0.28)
 
     const draw = (now: number) => {
+      if (density !== (window.devicePixelRatio || 1)) build()
       ctx.clearRect(0, 0, width, height)
 
       // Suaviza o cursor: o campo "persegue" o mouse com atraso, o que deixa tudo fluido.
