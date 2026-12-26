@@ -201,8 +201,8 @@ export default function HeroSection() {
       play()
       const saving = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData
       if (!calm) letGo = fingers(section, spot, stage, (zone, at) => {
-        if (zone === 'mao-direita') stage.tap(WAVE, () => {})
-        if (zone === 'mao-esquerda') stage.tap(THUMB, () => {})
+        if (zone === 'mao-direita') stage.tap(WAVE, () => {}, 5000)
+        if (zone === 'mao-esquerda') stage.tap(THUMB, () => {}, 5000)
         // ele olha para onde mexeram
         pointer.px = at.clientX
         pointer.py = at.clientY

@@ -124,7 +124,7 @@ export class Play {
     this.time = time
     this.hair.update(dt)
     // se ele não puder se pentear, os cachos assentam sozinhos
-    if (this.ruffled >= 0 && this.held !== 'cabelo' && time - this.ruffled > 14 && this.hair.on) this.hair.settle(dt, 6)
+    if (this.ruffled >= 0 && this.held !== 'cabelo' && time - this.ruffled > 14 && this.hair.messy) this.hair.settle(dt, 6)
     this.mug.update(dt)
     this.pot.update(dt)
     const { leaf } = this

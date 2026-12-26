@@ -173,10 +173,13 @@ export class Shirt extends Mesh {
 const RIGHT = 0, LEFT = 1, UP = 2, TANGLE = 3
 const LAST = 8
 
+/** Até onde um clique levanta os cachos, em quadros, e quanto é preciso segurar (s) ou arrastar (px) para desarrumar. */
+const NUDGE = 3, HOLD = 0.38, PULL = 26
+
 /**
  * Cabelo: os cachos do modelo foram simulados fio a fio enquanto dedos passavam por eles, e a folha guarda 8 quadros de
  * cada jeito de bagunçar (os dedos entram, mexem, saem e o cabelo assenta desarrumado). Aqui se decide em que quadro ele
- * está: o clique passa por todos, arrastar acompanha a mão, e pentear volta pelo mesmo caminho.
+ * está. Um clique só levanta os cachos, e eles voltam sozinhos; segurar ou arrastar desarruma de verdade.
  */
 export class Mane {
   /** Jeito atual e o anterior, com o quadro de cada um e a passagem de um para o outro. */
@@ -185,36 +188,41 @@ export class Mane {
   phase = 0
   past = 0
   blend = 1
-  private goal = 0
-  private hand: { x: number; y: number; since: number; still: number; dx: number; dy: number } | null = null
-  private turn = 0
+  /** Ficou desarrumado: só volta quando ele se pentear. */
+  messy = false
+  private hand: { x: number; y: number; since: number; still: number; path: number; dx: number; dy: number } | null = null
+  /** Clique: subindo, ou já voltando ao lugar. */
+  private lift: 'up' | 'down' | null = null
 
-  /** Há algo desarrumado para desenhar. */
+  /** Há algo fora do lugar para desenhar. */
   get on() { return this.phase > 0.01 }
   get held() { return !!this.hand }
 
-  private use(way: number) {
-    if (way === this.now) return
+  private use(way: number, phase = Math.min(this.phase, 4)) {
+    if (way === this.now && Math.abs(phase - this.phase) < 0.5) return
     this.before = this.now
     this.past = this.phase
     this.now = way
-    this.phase = Math.min(this.phase, 4) // continua do mesmo tanto de bagunça, só que para o outro lado
+    this.phase = phase
     this.blend = 0
   }
   grab(x: number, y: number) {
-    this.hand = { x, y, since: 0, still: 0, dx: 0, dy: 0 }
-    // cada clique desarruma de um jeito diferente
-    this.use([TANGLE, UP, x < 1194 ? RIGHT : LEFT, TANGLE, x < 1194 ? LEFT : RIGHT, UP][this.turn++ % 6])
-    if (this.phase > 5) this.phase = 3
-    this.goal = LAST
+    this.hand = { x, y, since: 0, still: 0, path: 0, dx: 0, dy: 0 }
+    this.lift = 'up'
+    if (this.messy) this.use(TANGLE, 5) // já desarrumado: só mexe mais um pouco
+    else if (!this.on) this.now = this.before = TANGLE
   }
   move(x: number, y: number) {
     const { hand } = this
     if (!hand) return
     const far = Math.hypot(x - hand.x, y - hand.y)
+    hand.path += far
+    if (hand.path > PULL) this.messy = true
     hand.dx = hand.dx * 0.8 + (x - hand.x); hand.dy = hand.dy * 0.8 + (y - hand.y)
-    if (Math.hypot(hand.dx, hand.dy) > 14) this.use(Math.abs(hand.dx) > Math.abs(hand.dy) * 0.8 ? (hand.dx > 0 ? RIGHT : LEFT) : hand.dy < 0 ? UP : TANGLE)
-    this.phase = Math.max(this.phase, Math.min(6, this.phase + far / 20))
+    if (this.messy) {
+      if (Math.hypot(hand.dx, hand.dy) > 14) this.use(Math.abs(hand.dx) > Math.abs(hand.dy) * 0.8 ? (hand.dx > 0 ? RIGHT : LEFT) : hand.dy < 0 ? UP : TANGLE)
+      this.phase = Math.max(this.phase, Math.min(6, this.phase + far / 20))
+    }
     if (far > 1.5) hand.still = 0
     hand.x = x; hand.y = y
   }
@@ -222,7 +230,8 @@ export class Mane {
   /** Volta ao penteado; `pace` em quadros por segundo. */
   settle(dt: number, pace: number) {
     this.phase = Math.max(0, this.phase - dt * pace)
-    this.goal = this.phase
+    this.messy = this.on
+    this.lift = null
   }
 
   update(dt: number) {
@@ -231,11 +240,19 @@ export class Mane {
     if (hand) {
       hand.since += dt
       hand.still += dt
+      if (hand.since > HOLD) this.messy = true
       // com a mão parada em cima, os dedos continuam mexendo; quando ela sai, o cabelo assenta desarrumado
-      if (hand.still > 0.34) { this.phase += (4.3 + 1.7 * Math.sin(hand.since * 8) - this.phase) * Math.min(1, dt * 10); return }
+      if (this.messy && hand.still > HOLD) { this.phase += (4.3 + 1.7 * Math.sin((hand.since - HOLD) * 8) - this.phase) * Math.min(1, dt * 7); return }
       if (this.phase >= 6) return
     }
-    if (this.phase < this.goal) this.phase = Math.min(this.goal, this.phase + dt * 15)
+    if (this.messy) { if (this.lift) this.phase = Math.min(LAST, this.phase + dt * 15); return }
+    if (this.lift === 'up') {
+      this.phase += (NUDGE + 0.15 - this.phase) * Math.min(1, dt * 13)
+      if (this.phase >= NUDGE) { this.phase = NUDGE; if (!hand) this.lift = 'down' }
+    } else if (this.lift === 'down') {
+      this.phase = Math.max(0, this.phase - dt * (1.1 + this.phase * 2.4))
+      if (!this.on) this.lift = null
+    }
   }
 }
 

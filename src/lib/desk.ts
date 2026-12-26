@@ -647,7 +647,7 @@ export async function createDesk(
         const { hair } = play, comb = run && staged?.action.comb
         if (comb) { if (comb.includes(frame)) hair.settle(dt, 5.5) }
         else if (run && hair.on) hair.settle(dt, 34) // precisou largar tudo: não dá tempo de se pentear
-        else if (sources.groom && hair.on && !hair.held && !run && !tapping && !errand && time - play.ruffled > 1.3) groom(sources.groom)
+        else if (sources.groom && hair.messy && !hair.held && !run && !tapping && !errand && time - play.ruffled > 1.3) groom(sources.groom)
         if (play.paper.update(dt)) knit(MAP, ROWS.map, play.paper.bytes)
       }
       const wish = play?.winked ? { row: 1, amount: 1 } : moodAt(time)
@@ -754,10 +754,10 @@ export async function createDesk(
     prepare(action: Action) {
       if (!media.has(action)) media.set(action, fetchMedia(action))
     },
-    /** Responde a um clique: larga o que estiver fazendo, estica o braço e chama `onTouch` quando o dedo encosta. */
-    async tap(action: Action, onTouch: () => void) {
+    /** Responde a um clique: larga o que estiver fazendo, estica o braço e chama `onTouch` quando o dedo encosta. `patience`: quanto esperar pela imagem, em ms. */
+    async tap(action: Action, onTouch: () => void, patience = 250) {
       this.prepare(action)
-      const loaded = await Promise.race([media.get(action)!.catch(() => null), new Promise<null>(late => setTimeout(late, 250, null))])
+      const loaded = await Promise.race([media.get(action)!.catch(() => null), new Promise<null>(late => setTimeout(late, patience, null))])
       if (!loaded || tapping) return onTouch()
       tapping = true
       if (run) {
