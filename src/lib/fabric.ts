@@ -9,6 +9,8 @@ export const MAP: Patch = { x: 30, y: 1140, step: 12, cols: 60, rows: 16, reach:
 export const SLOPE = 1.6
 
 type Loose = (x: number, y: number) => number
+/** Passo da simulação, em segundos. */
+const STEP = 1 / 60
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v))
 const byte = (v: number, reach: number) => Math.round(clamp(v / reach, -1, 1) * 127) + 128
 /** Ruído suave e fixo, para o tecido e o cabelo não reagirem todos iguais. */
@@ -28,6 +30,8 @@ abstract class Mesh {
   awake = false
   protected hand: { x: number; y: number; vx: number; vy: number; since: number } | null = null
   protected still = 0
+  /** Tempo que ainda falta simular. */
+  private owed = 0
 
   constructor(at: Patch, loose: Loose) {
     this.at = at
@@ -54,9 +58,14 @@ abstract class Mesh {
 
   update(dt: number) {
     if (!this.awake) return false
-    for (let left = Math.min(dt, 0.05); left > 1e-4; left -= 1 / 60) this.step(Math.min(left, 1 / 60))
+    // passo sempre igual: um resto de fração de milissegundo, comum no celular, faria o pano explodir
+    this.owed += Math.min(dt, 0.05)
+    const steps = Math.round(this.owed / STEP)
+    this.owed -= steps * STEP
+    for (let i = 0; i < steps; i++) this.step(STEP)
     if (this.hand) this.hand.since += dt
     const energy = this.encode()
+    if (!(energy < 400)) { this.rest(); return true } // por segurança: volta ao lugar em vez de desenhar lixo
     this.still = this.hand || energy > 0.12 ? 0 : this.still + dt
     if (this.still > 0.4) { this.rest(); this.awake = false }
     return true
@@ -142,7 +151,7 @@ export class Shirt extends Mesh {
     for (let pass = 0; pass < 5; pass++) for (let l = 0, e = 0; l < links.length; l += 2, e++) {
       const i = links[l], j = links[l + 1], rest = lengths[e], ci = i % cols, cj = j % cols
       const dx = (cj - ci) * step + u[j] - u[i], dy = (((j - cj) - (i - ci)) / cols) * step + v[j] - v[i], dz = w[j] - w[i] + grain[j] - grain[i]
-      const size = Math.sqrt(dx * dx + dy * dy + dz * dz), total = free[i] + free[j]
+      const size = Math.sqrt(dx * dx + dy * dy + dz * dz) || rest, total = free[i] + free[j]
       const bend = rest > step * 1.5
       const give = ((size - rest) / size) * (bend ? 0.07 : size > rest ? 0.55 : 0.42) / total
       const gx = dx * give, gy = dy * give, gz = dz * give, fi = free[i], fj = free[j]
