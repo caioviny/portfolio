@@ -102,7 +102,7 @@ const mix = (list: string[], p: number): Rgb => {
 export default function ExperienceSection() {
   const trackRef = useRef<HTMLElement>(null)
   const stageRef = useRef<HTMLDivElement>(null)
-  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const runnerRef = useRef<HTMLDivElement>(null)
   const worldRef = useRef<HTMLDivElement>(null)
   const yearsRef = useRef<HTMLDivElement>(null)
   const groundRef = useRef<HTMLCanvasElement>(null)
@@ -125,8 +125,7 @@ export default function ExperienceSection() {
   const guide = useRef<{ go(stage: number): void; step(way: 1 | -1): void }>({ go() {}, step() {} })
 
   useEffect(() => {
-    const track = trackRef.current!, stage = stageRef.current!, canvas = canvasRef.current!
-    const ctx = canvas.getContext('2d')!
+    const track = trackRef.current!, stage = stageRef.current!, runner = runnerRef.current!
     const floor = groundRef.current!
     const floorCtx = floor.getContext('2d')!
     const ground = new Ground()
@@ -142,12 +141,22 @@ export default function ExperienceSection() {
     const unhover = () => { pointer = null }
     stage.addEventListener('pointermove', hover)
     stage.addEventListener('pointerleave', unhover)
-    const alive = reduceMotion ? null : Alive.create()
-    const plate = document.createElement('canvas')
-    plate.width = PLATE_W
-    plate.height = PLATE_H
-    const plateCtx = plate.getContext('2d')!
-    let plateKey = ''
+    const alive = new Alive(runner)
+    /** Tamanho da tela dele, em pontos. */
+    let W = 0, H = 0
+    /** Rascunhos do quadro atual, no tamanho original: a pose parada e o passo. */
+    const draft = (width: number, height: number) => {
+      const canvas = document.createElement('canvas')
+      canvas.width = width
+      canvas.height = height
+      const ctx = canvas.getContext('2d')!
+      let held = ''
+      return (key: string, paint: (ctx: CanvasRenderingContext2D) => void) => () => {
+        if (held !== key) { held = key; ctx.clearRect(0, 0, width, height); paint(ctx) }
+        return canvas
+      }
+    }
+    const plate = draft(PLATE_W, PLATE_H), pace = draft(576, 900)
     const sheets = new Sheets()
     const walker = new Walker()
     const coarse = window.matchMedia('(pointer: coarse)').matches
@@ -285,13 +294,13 @@ export default function ExperienceSection() {
       dpr = window.devicePixelRatio || 1
       const box = { h: frameH, w: (frameH * 840) / 900 }
       // cada ponto do desenho cai exatamente em um ponto da tela: nada é reamostrado pelo navegador
-      canvas.width = 2 * Math.round(Math.min(1200, box.w * dpr) / 2)
-      canvas.height = Math.round((canvas.width * 900) / 840)
-      const density = canvas.width < 1200 ? dpr : canvas.width / box.w
-      canvas.style.width = `${canvas.width / density}px`
-      canvas.style.height = `${canvas.height / density}px`
-      canvas.style.left = `${Math.round(runnerX * dpr - (canvas.width / density) * dpr / 2) / dpr}px`
-      canvas.style.top = `${Math.round((footY + unit * 0.13) * dpr - (canvas.height / density) * dpr) / dpr}px`
+      W = 2 * Math.round(Math.min(1200, box.w * dpr) / 2)
+      H = Math.round((W * 900) / 840)
+      const density = W < 1200 ? dpr : W / box.w
+      runner.style.width = `${W / density}px`
+      runner.style.height = `${H / density}px`
+      runner.style.left = `${Math.round(runnerX * dpr - (W / density) * dpr / 2) / dpr}px`
+      runner.style.top = `${Math.round((footY + unit * 0.13) * dpr - (H / density) * dpr) / dpr}px`
       floorTop = Math.floor(footY - unit * 0.62)
       floorScale = Math.min(1.5, dpr)
       floor.style.top = `${floorTop}px`
@@ -304,17 +313,18 @@ export default function ExperienceSection() {
 
     /** Quadro exato para `u` metros percorridos dentro do trecho, no sentido em que se anda. */
     const drawPerson = (i: number, u: number, scale: number) => {
-      const W = canvas.width, H = canvas.height
       const dw = W * scale, dh = H * scale
+      const slot = i % 2 // na virada de idade há duas fases na tela ao mesmo tempo
       const dx = (W - dw) / 2, dy = H * GROUND * (1 - scale)
       // o passo de volta é o mesmo, espelhado em torno do corpo
       const cell = (sheet: Sheet, n: number, mirror = facing < 0) => {
         const draw = sheets.get(sheet)
         if (!draw) return false
-        ctx.save()
-        if (mirror) { ctx.translate(2 * (dx + BODY * dw), 0); ctx.scale(-1, 1) }
-        draw(ctx, n, dx + SLICE.from * dw, dy, SLICE.size * dw, dh)
-        ctx.restore()
+        const wide = SLICE.size * dw, from = dx + SLICE.from * dw, key = `${sheet.src}#${n}`
+        alive.draw({
+          slot, key, mirror, make: pace(key, ctx => draw(ctx, n, 0, 0, sheet.width, sheet.height)),
+          place: { x: mirror ? 2 * (dx + BODY * dw) - from - wide : from, y: dy, w: wide, h: dh },
+        })
         return true
       }
       if (!reduceMotion) {
@@ -340,44 +350,25 @@ export default function ExperienceSection() {
         : acting ? gestureAt(acting.gesture, (last - acting.start) / 1000) : idleAt(script, seconds)
       const sheet = moment && { still: undefined, live: sheets.get(LIVE[i]), coffee: sheets.get(COFFEE[i]), gesture: sheets.get(GESTURE[i]) }[moment.sheet]
       const key = `${i}:${sheet ? moment!.sheet + moment!.frame : 'still'}`
-      if (key !== plateKey) {
-        plateKey = key
-        plateCtx.clearRect(0, 0, PLATE_W, PLATE_H)
-        if (moment && sheet) {
-          // pernas da pose parada; do quadril para cima, o quadro da folha (as últimas linhas dele esmaecem)
-          const cut = LIVE_TOP[i] + LIVE_H[i] - 15
-          plateCtx.save()
-          plateCtx.beginPath()
-          plateCtx.rect(0, cut, PLATE_W, PLATE_H - cut)
-          plateCtx.clip()
-          pose(plateCtx, 0, 0, 0, PLATE_W, PLATE_H)
-          plateCtx.restore()
-          sheet(plateCtx, moment.frame, LIVE_LEFT[moment.sheet as 'live'], LIVE_TOP[i], LIVE_W, LIVE_H[i])
-        } else pose(plateCtx, 0, 0, 0, PLATE_W, PLATE_H)
-      }
-      const bent = alive?.draw(plate, key, W, H, {
-        ground: GROUND, metres: HEIGHT / PERSON, scale, tall: TALL[i] / GROWTH[i],
-        time: Math.max(0, (last - aliveSince) / 1000), amount: moment ? smooth(0, 1.4, (last - aliveSince) / 1000) : 0, crown: CROWN[i],
+      const make = plate(key, ctx => {
+        if (!moment || !sheet) { pose(ctx, 0, 0, 0, PLATE_W, PLATE_H); return }
+        // pernas da pose parada; do quadril para cima, o quadro da folha (as últimas linhas dele esmaecem)
+        const cut = LIVE_TOP[i] + LIVE_H[i] - 15
+        ctx.save()
+        ctx.beginPath()
+        ctx.rect(0, cut, PLATE_W, PLATE_H - cut)
+        ctx.clip()
+        pose(ctx, 0, 0, 0, PLATE_W, PLATE_H)
+        ctx.restore()
+        sheet(ctx, moment.frame, LIVE_LEFT[moment.sheet as 'live'], LIVE_TOP[i], LIVE_W, LIVE_H[i])
       })
-      if (bent) ctx.drawImage(bent, 0, 0)
-      else ctx.drawImage(plate, dx, dy, dw, dh)
-    }
-
-    /** Anel de luz que sobe pelo corpo na virada de idade: embaixo dele já é a próxima fase. */
-    const ring = (y: number, front: boolean, ink: Rgb, force: number) => {
-      const W = canvas.width, r = W * 0.27
-      ctx.save()
-      ctx.beginPath()
-      ctx.ellipse(W * 0.52, y, r, r * 0.13, 0, front ? 0 : Math.PI, front ? Math.PI : Math.PI * 2)
-      ctx.lineCap = 'round'
-      ctx.globalAlpha = force
-      ctx.strokeStyle = `rgb(${ink.join(' ')})`
-      ctx.lineWidth = W * 0.016
-      ctx.stroke()
-      ctx.strokeStyle = '#fff'
-      ctx.lineWidth = W * 0.007
-      ctx.stroke()
-      ctx.restore()
+      alive.draw({
+        slot, key, make, place: { x: dx, y: dy, w: dw, h: dh },
+        life: moment ? {
+          ground: GROUND, metres: HEIGHT / PERSON, tall: TALL[i] / GROWTH[i], crown: CROWN[i],
+          time: Math.max(0, (last - aliveSince) / 1000), amount: smooth(0, 1.4, (last - aliveSince) / 1000),
+        } : undefined,
+      })
     }
 
     /** Arrasta a tela para a próxima seção; devolve em quantos ms o dedo começa a subir (0 se agora não dá). */
@@ -463,22 +454,21 @@ export default function ExperienceSection() {
       const u = facing > 0 ? inside : LEG - inside
       const growing = clamp((inside - LEG * 0.36) / (LEG * 0.28))
       const size = TALL[i] + (TALL[i + 1] - TALL[i]) * smooth(0, 1, growing)
-      const W = canvas.width, H = canvas.height
-      ctx.clearRect(0, 0, W, H)
-      ctx.imageSmoothingQuality = 'high'
+      alive.begin(W, H)
       const paint = (k: number) => drawPerson(k, u, GROWTH[k] * (size / TALL[k]))
       if (growing <= 0 || reduceMotion) paint(reduceMotion ? Math.round(position) : i)
       else if (growing >= 1) paint(i + 1)
       else {
+        // anel de luz que sobe pelo corpo na virada de idade: embaixo dele já é a próxima fase
         const foot = H * GROUND, head = foot - ((size + 0.12) / HEIGHT) * PERSON * H
         const y = foot + (head - foot) * growing
         const force = Math.min(1, growing * 8, (1 - growing) * 8)
-        ring(y, false, ink, force)
-        ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, y); ctx.clip(); paint(i); ctx.restore()
-        ctx.save(); ctx.beginPath(); ctx.rect(0, y, W, H - y); ctx.clip(); paint(i + 1); ctx.restore()
-        ring(y, true, ink, force)
+        alive.ring(y, false, ink, force)
+        alive.clip(0, y); paint(i)
+        alive.clip(y, H); paint(i + 1)
+        alive.clip()
+        alive.ring(y, true, ink, force)
       }
-      
 
       const x = position * segment
       worldRef.current.style.transform = `translate3d(${-x}px,0,0)`
@@ -535,7 +525,7 @@ export default function ExperienceSection() {
       if (visible && !was) { fresh = true; last = performance.now(); frame = requestAnimationFrame(render) }
     })
     seen.observe(track)
-    return () => { stage.removeEventListener('pointermove', hover); stage.removeEventListener('pointerleave', unhover); track.removeEventListener('saindo', leaving); window.removeEventListener('touchstart', down); window.removeEventListener('touchmove', drift); window.removeEventListener('touchend', up); window.removeEventListener('touchcancel', up); sheets.dispose(); cancelAnimationFrame(frame); visible = false; alive?.dispose(); resize.disconnect(); near.disconnect(); seen.disconnect() }
+    return () => { stage.removeEventListener('pointermove', hover); stage.removeEventListener('pointerleave', unhover); track.removeEventListener('saindo', leaving); window.removeEventListener('touchstart', down); window.removeEventListener('touchmove', drift); window.removeEventListener('touchend', up); window.removeEventListener('touchcancel', up); sheets.dispose(); cancelAnimationFrame(frame); visible = false; alive.dispose(); resize.disconnect(); near.disconnect(); seen.disconnect() }
   }, [reduceMotion])
 
   /* Arrastar o cenário para o lado também faz andar uma fase. */
@@ -580,7 +570,7 @@ export default function ExperienceSection() {
 
         <canvas ref={pathRef} className="xp-path" aria-hidden="true" />
 
-        <canvas ref={canvasRef} className="xp-runner" role="img" aria-label="Caio caminhando e crescendo, de adolescente a adulto, conforme a página rola" />
+        <div ref={runnerRef} className="xp-runner" role="img" aria-label="Caio caminhando e crescendo, de adolescente a adulto, conforme a página rola" />
 
         <div className="xp-text" data-open={open || undefined}>
           <h2 className="xp-heading">Experiência Profissional</h2>

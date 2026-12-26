@@ -1,17 +1,36 @@
 /**
- * Movimento contínuo de quem está parado: respira, balança de leve, mexe a cabeça e o cabelo.
- * Em vez de trocar de quadro, entorta uma única imagem nítida na placa de vídeo, em frações de pixel.
+ * A tela onde ele aparece. Tudo vai direto pela placa de vídeo, como na capa: o Safari do iPhone às vezes mostra uma tela
+ * 2D sobreposta em densidade 1, e ele saía borrado. Sem placa de vídeo, `Paper` desenha o mesmo em 2D.
+ *
+ * Parado, ele respira, balança de leve, mexe a cabeça e o cabelo: em vez de trocar de quadro, entorta uma única imagem
+ * nítida, em frações de pixel.
  */
+type Rgb = readonly number[]
+/** Onde o quadro cai na tela, em pontos. */
+export interface Place { x: number; y: number; w: number; h: number }
+export interface Life { ground: number; metres: number; tall: number; time: number; amount: number; crown: number[] }
+/** `key` identifica o quadro de cada vaga: `make` só é chamado, e a imagem só vai para a placa, quando ele muda. */
+export interface Cell { slot: number; key: string; make: () => HTMLCanvasElement; place: Place; mirror?: boolean; life?: Life }
+interface Surface {
+  begin(width: number, height: number): void
+  /** Daqui em diante só desenha entre estas duas alturas; sem elas, na tela toda. */
+  clip(from?: number, to?: number): void
+  draw(cell: Cell): void
+  ring(y: number, front: boolean, ink: Rgb, force: number): void
+  dispose(): void
+}
+
 const VERTEX = 'attribute vec2 a; void main() { gl_Position = vec4(a, 0.0, 1.0); }'
 const FRAGMENT = `
 precision highp float;
 uniform sampler2D plate;
-uniform vec2 size, grain; // grain: tamanho da placa, em pontos
-uniform float ground, metres, scale, tall, time, amount;
+uniform vec2 size, grain; // tamanho da tela e do quadro, em pontos
+uniform vec4 at; // onde o quadro cai na tela
+uniform float ground, metres, tall, time, amount, mirror;
 uniform vec3 crown; // centro da cabeça e raio do cabelo, em metros
 
 vec2 bend(vec2 p) {
-  float aspect = size.x / size.y;
+  float aspect = at.z / at.w;
   float X = (p.x - 0.53) * metres * aspect, Y = (ground - p.y) * metres;
   float k = tall / 1.78, y = Y / tall;
   float breath = sin(time * 1.75);
@@ -48,78 +67,236 @@ vec4 crisp(vec2 p) {
   return vec4(min(o.rgb, o.a), o.a);
 }
 vec4 take(vec2 px) {
-  vec2 p = vec2(px.x, size.y - px.y) / size;
-  p = (p - vec2(0.5, ground)) / scale + vec2(0.5, ground);
-  p = bend(p);
+  vec2 p = (vec2(px.x, size.y - px.y) - at.xy) / at.zw;
+  if (mirror > 0.5) p.x = 1.0 - p.x;
+  if (amount > 0.0) p = bend(p);
   if (p.x < 0.0 || p.y < 0.0 || p.x > 1.0 || p.y > 1.0) return vec4(0.0);
   return crisp(p);
 }
 void main() {
   vec2 f = gl_FragCoord.xy;
   // só junta 4 amostras quando a imagem está sendo reduzida
-  if (size.x * scale > grain.x * 0.8) gl_FragColor = take(f);
+  if (at.z > grain.x * 0.8) gl_FragColor = take(f);
   else gl_FragColor = 0.25 * (take(f + vec2(-0.25, -0.25)) + take(f + vec2(0.25, -0.25)) + take(f + vec2(-0.25, 0.25)) + take(f + vec2(0.25, 0.25)));
 }`
+/** Anel de luz da virada de idade: a metade de trás passa atrás dele, e a da frente, por cima. */
+const RING = `
+precision highp float;
+uniform vec2 size, middle, radius;
+uniform float side, force;
+uniform vec3 ink;
+void main() {
+  vec2 q = vec2(gl_FragCoord.x, size.y - gl_FragCoord.y) - middle;
+  float n = max(length(q / radius), 0.001);
+  float d = abs(n - 1.0) * n / max(length(q / (radius * radius)), 1e-6);
+  float half_ = clamp(q.y * side + 0.5, 0.0, 1.0) * force;
+  float a = half_ * (1.0 - smoothstep(-0.7, 0.7, d - size.x * 0.008)), b = half_ * (1.0 - smoothstep(-0.7, 0.7, d - size.x * 0.0035));
+  gl_FragColor = vec4(ink * a * (1.0 - b) + b, a * (1.0 - b) + b);
+}`
+const RING_AT = 0.52, RING_WIDE = 0.27, RING_FLAT = 0.13
 
-export interface Bend { ground: number; metres: number; scale: number; tall: number; time: number; amount: number; crown: number[] }
+const sheet = (host: HTMLElement) => {
+  const canvas = document.createElement('canvas')
+  host.replaceChildren(canvas)
+  return canvas
+}
+const fit = (canvas: HTMLCanvasElement, width: number, height: number) => {
+  if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height }
+}
 
-export class Alive {
+class Glass implements Surface {
   private canvas: HTMLCanvasElement
   private gl: WebGLRenderingContext
-  private at: Record<string, WebGLUniformLocation | null> = {}
-  private plate: unknown = null
+  private body!: WebGLProgram
+  private halo!: WebGLProgram
+  private at = new Map<WebGLProgram, Record<string, WebGLUniformLocation | null>>()
+  private slots: { texture: WebGLTexture | null; key: string; width: number; height: number }[] = []
+  private lostAt = 0
 
   private constructor(canvas: HTMLCanvasElement, gl: WebGLRenderingContext) {
     this.canvas = canvas
     this.gl = gl
+    canvas.addEventListener('webglcontextlost', this.lost)
+    canvas.addEventListener('webglcontextrestored', this.back)
   }
 
-  /** Devolve nulo quando o aparelho não tem WebGL; aí ele fica só com a imagem parada. */
-  static create(): Alive | null {
-    const canvas = document.createElement('canvas')
+  /** Devolve nulo quando o aparelho não tem WebGL. */
+  static on(host: HTMLElement): Glass | null {
+    const canvas = sheet(host)
     const gl = canvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false })
     if (!gl) return null
+    const glass = new Glass(canvas, gl)
+    return glass.setup() ? glass : null
+  }
+
+  private lost = (e: Event) => { e.preventDefault(); this.lostAt = performance.now() }
+  private back = () => { if (this.setup()) this.lostAt = 0 }
+  /** A placa de vídeo sumiu e não voltou. */
+  get gone() { return this.lostAt > 0 && performance.now() - this.lostAt > 1500 }
+
+  private program(code: string, names: string[]) {
+    const { gl } = this
     const program = gl.createProgram()!
-    for (const [type, code] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]] as const) {
+    for (const [type, text] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, code]] as const) {
       const shader = gl.createShader(type)!
-      gl.shaderSource(shader, code)
+      gl.shaderSource(shader, text)
       gl.compileShader(shader)
       gl.attachShader(program, shader)
     }
+    gl.bindAttribLocation(program, 0, 'a')
     gl.linkProgram(program)
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null
-    gl.useProgram(program)
+    this.at.set(program, Object.fromEntries(names.map(name => [name, gl.getUniformLocation(program, name)])))
+    return program
+  }
+
+  private setup() {
+    const { gl } = this
+    this.at.clear()
+    this.body = this.program(FRAGMENT, ['size', 'grain', 'at', 'ground', 'metres', 'tall', 'time', 'amount', 'mirror', 'crown'])
+    this.halo = this.program(RING, ['size', 'middle', 'radius', 'side', 'force', 'ink'])
+    if (!gl.getProgramParameter(this.body, gl.LINK_STATUS) || !gl.getProgramParameter(this.halo, gl.LINK_STATUS)) return false
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
-    const a = gl.getAttribLocation(program, 'a')
-    gl.enableVertexAttribArray(a)
-    gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0)
-    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture())
+    gl.enableVertexAttribArray(0)
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
-    for (const side of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, side, gl.CLAMP_TO_EDGE)
-    for (const f of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, f, gl.LINEAR)
-    const alive = new Alive(canvas, gl)
-    for (const name of ['size', 'grain', 'ground', 'metres', 'scale', 'tall', 'time', 'amount', 'crown']) alive.at[name] = gl.getUniformLocation(program, name)
-    return alive
+    gl.enable(gl.BLEND)
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+    this.slots = [0, 1].map(() => {
+      const texture = gl.createTexture()
+      gl.bindTexture(gl.TEXTURE_2D, texture)
+      for (const side of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, side, gl.CLAMP_TO_EDGE)
+      for (const f of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, f, gl.LINEAR)
+      return { texture, key: '', width: 0, height: 0 }
+    })
+    return true
   }
 
-  /** `key` identifica o quadro: a imagem só vai de novo para a placa quando ele muda. */
-  draw(plate: HTMLCanvasElement, key: unknown, width: number, height: number, bend: Bend): HTMLCanvasElement | null {
+  begin(width: number, height: number) {
     const { gl, canvas } = this
-    if (gl.isContextLost()) return null
-    if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height }
+    fit(canvas, width, height)
     gl.viewport(0, 0, width, height)
-    if (key !== this.plate) {
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, plate)
-      this.plate = key
-    }
-    gl.uniform2f(this.at.size, width, height)
-    gl.uniform2f(this.at.grain, plate.width, plate.height)
-    for (const name of ['ground', 'metres', 'scale', 'tall', 'time', 'amount'] as const) gl.uniform1f(this.at[name], bend[name])
-    gl.uniform3f(this.at.crown, bend.crown[0], bend.crown[1], bend.crown[2])
-    gl.drawArrays(gl.TRIANGLES, 0, 3)
-    return canvas
+    this.clip()
+    gl.clearColor(0, 0, 0, 0)
+    gl.clear(gl.COLOR_BUFFER_BIT)
   }
 
-  dispose() { this.gl.getExtension('WEBGL_lose_context')?.loseContext() }
+  clip(from?: number, to?: number) {
+    const { gl, canvas } = this
+    if (from === undefined || to === undefined) { gl.disable(gl.SCISSOR_TEST); return }
+    const top = Math.round(from), bottom = Math.round(to)
+    gl.enable(gl.SCISSOR_TEST)
+    gl.scissor(0, canvas.height - bottom, canvas.width, Math.max(0, bottom - top))
+  }
+
+  draw({ slot, key, make, place, mirror, life }: Cell) {
+    const { gl, canvas } = this
+    if (gl.isContextLost()) return
+    const kept = this.slots[slot], at = this.at.get(this.body)!
+    gl.bindTexture(gl.TEXTURE_2D, kept.texture)
+    if (kept.key !== key) {
+      const image = make()
+      if (kept.width === image.width && kept.height === image.height) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, image)
+      else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image)
+      Object.assign(kept, { key, width: image.width, height: image.height })
+    }
+    gl.useProgram(this.body)
+    gl.uniform2f(at.size, canvas.width, canvas.height)
+    gl.uniform2f(at.grain, kept.width, kept.height)
+    gl.uniform4f(at.at, place.x, place.y, place.w, place.h)
+    gl.uniform1f(at.mirror, mirror ? 1 : 0)
+    gl.uniform1f(at.amount, life ? life.amount : 0)
+    if (life) {
+      for (const name of ['ground', 'metres', 'tall', 'time'] as const) gl.uniform1f(at[name], life[name])
+      gl.uniform3f(at.crown, life.crown[0], life.crown[1], life.crown[2])
+    }
+    gl.drawArrays(gl.TRIANGLES, 0, 3)
+  }
+
+  ring(y: number, front: boolean, ink: Rgb, force: number) {
+    const { gl, canvas } = this, at = this.at.get(this.halo)!, r = canvas.width * RING_WIDE
+    gl.useProgram(this.halo)
+    gl.uniform2f(at.size, canvas.width, canvas.height)
+    gl.uniform2f(at.middle, canvas.width * RING_AT, y)
+    gl.uniform2f(at.radius, r, r * RING_FLAT)
+    gl.uniform1f(at.side, front ? 1 : -1)
+    gl.uniform1f(at.force, force)
+    gl.uniform3f(at.ink, ink[0] / 255, ink[1] / 255, ink[2] / 255)
+    gl.drawArrays(gl.TRIANGLES, 0, 3)
+  }
+
+  dispose() {
+    this.canvas.removeEventListener('webglcontextlost', this.lost)
+    this.canvas.removeEventListener('webglcontextrestored', this.back)
+    this.gl.getExtension('WEBGL_lose_context')?.loseContext()
+  }
+}
+
+/** O mesmo desenho sem placa de vídeo: ele anda e troca de quadro, só não balança. */
+class Paper implements Surface {
+  private canvas: HTMLCanvasElement
+  private ctx: CanvasRenderingContext2D
+
+  constructor(host: HTMLElement) {
+    this.canvas = sheet(host)
+    this.ctx = this.canvas.getContext('2d')!
+    this.ctx.save()
+  }
+
+  begin(width: number, height: number) {
+    fit(this.canvas, width, height)
+    this.clip()
+    this.ctx.clearRect(0, 0, width, height)
+  }
+
+  clip(from?: number, to?: number) {
+    const { ctx, canvas } = this
+    ctx.restore()
+    ctx.save()
+    ctx.imageSmoothingQuality = 'high'
+    if (from === undefined || to === undefined) return
+    ctx.beginPath()
+    ctx.rect(0, from, canvas.width, to - from)
+    ctx.clip()
+  }
+
+  draw({ make, place: { x, y, w, h }, mirror }: Cell) {
+    const { ctx } = this
+    ctx.save()
+    if (mirror) { ctx.translate(2 * x + w, 0); ctx.scale(-1, 1) }
+    ctx.drawImage(make(), x, y, w, h)
+    ctx.restore()
+  }
+
+  ring(y: number, front: boolean, ink: Rgb, force: number) {
+    const { ctx, canvas } = this, W = canvas.width, r = W * RING_WIDE
+    ctx.save()
+    ctx.beginPath()
+    ctx.ellipse(W * RING_AT, y, r, r * RING_FLAT, 0, front ? 0 : Math.PI, front ? Math.PI : Math.PI * 2)
+    ctx.globalAlpha = force
+    ctx.strokeStyle = `rgb(${ink.join(' ')})`
+    ctx.lineWidth = W * 0.016
+    ctx.stroke()
+    ctx.strokeStyle = '#fff'
+    ctx.lineWidth = W * 0.007
+    ctx.stroke()
+    ctx.restore()
+  }
+
+  dispose() {}
+}
+
+export class Alive implements Surface {
+  private host: HTMLElement
+  private on: Glass | Paper
+
+  constructor(host: HTMLElement) { this.host = host; this.on = Glass.on(host) ?? new Paper(host) }
+  begin(width: number, height: number) {
+    if (this.on instanceof Glass && this.on.gone) { this.on.dispose(); this.on = new Paper(this.host) }
+    this.on.begin(width, height)
+  }
+  clip(from?: number, to?: number) { this.on.clip(from, to) }
+  draw(cell: Cell) { this.on.draw(cell) }
+  ring(y: number, front: boolean, ink: Rgb, force: number) { this.on.ring(y, front, ink, force) }
+  dispose() { this.on.dispose() }
 }
