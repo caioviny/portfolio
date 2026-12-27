@@ -72,7 +72,6 @@ export default function Lightbox({ images, currentIndex, isOpen, onClose, onPrev
               padding: '1rem 1.5rem',
               zIndex: 10,
             }}
-            onClick={e => e.stopPropagation()}
           >
             <span style={{
               fontFamily: 'Poppins, sans-serif',
@@ -116,7 +115,6 @@ export default function Lightbox({ images, currentIndex, isOpen, onClose, onPrev
               justifyContent: 'center',
               padding: '4.5rem 4rem 5rem',
             }}
-            onClick={e => e.stopPropagation()}
           >
             <AnimatePresence mode="wait">
               <motion.img
@@ -136,6 +134,7 @@ export default function Lightbox({ images, currentIndex, isOpen, onClose, onPrev
                   userSelect: 'none',
                 }}
                 draggable={false}
+                onClick={e => e.stopPropagation()} // fora dela, o clique fecha
               />
             </AnimatePresence>
           </div>
