@@ -17,8 +17,8 @@ export function fingers(section: HTMLElement, spot: (e: { clientX: number; clien
   let cursor = ''
 
   /** `size`: folga para pegar a beirada da camisa, em pixels da arte. */
-  const find = (at: Spot, size: number): Zone => {
-    const zone = desk.touch?.zone(at.x, at.y, size) ?? 'nada'
+  const find = (at: Spot, size: number, quick = false): Zone => {
+    const zone = desk.touch?.zone(at.x, at.y, size, quick) ?? 'nada'
     return desk.busy(zone) ? 'nada' : zone
   }
   const style = (name: string) => { if (cursor !== name) { section.style.cursor = cursor = name; section.classList.toggle('is-touching', !!name) } }
@@ -60,7 +60,7 @@ export function fingers(section: HTMLElement, spot: (e: { clientX: number; clien
       last = now
       touched('nada', e)
     } else if (e.pointerType === 'mouse') {
-      const blocked = (e.target as Element).closest('button, a'), zone = blocked ? 'nada' : find(at, RIM)
+      const blocked = (e.target as Element).closest('button, a'), zone = blocked ? 'nada' : find(at, RIM, true)
       style(zone === 'nada' ? '' : zone === 'tela' ? 'none' : SOFT.includes(zone) ? 'grab' : 'pointer')
     }
     if (touch) touch.cursor = (active === null || touch.holding === 'tela') && (e.pointerType === 'mouse' || active === e.pointerId) && touch.zone(at.x, at.y) === 'tela' ? at : null

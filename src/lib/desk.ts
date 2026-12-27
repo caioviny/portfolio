@@ -8,7 +8,7 @@ import { MAP, SHIRT, SLOPE, type Patch } from './fabric'
 import { Play, SCREEN_MAP, type Zone } from './play'
 import { GRID, Hair, HairPass, type Strands } from './hair'
 import { Mouth } from './mouth'
-import { TUG } from './tug'
+import { feelEdge, FEEL, TUG, type Felt } from './tug'
 import { build, discard, pause, picture, settle, sizeOf, type Picture } from './gpu'
 
 export const ART = { width: 2400, height: 1350, hair: 308, desk: 1066 }
@@ -327,6 +327,19 @@ vec4 still(vec2 p) {
   }
   return c;
 }
+/** O gesto em curso por cima da imagem parada; front é quanto a mão passa na frente do cabelo. */
+vec4 gesture(vec4 c, vec2 p, inout float front) {
+  if (acting < 0.5) return c;
+  vec2 b = (p - box.xy) / box.zw;
+  // a beirada da folha fica de fora: ali a leitura pega o quadro vizinho e risca uma linha
+  if (b.x < 0.006 || b.y < 0.004 || b.x > 0.994 || b.y > 0.996) return c;
+  vec2 at = (cell.xy + b) * cell.zw;
+  vec4 reach = clamp((texture2D(gate, at) - 0.03) / 0.94, 0.0, 1.0);
+  front = veiled * reach.g;
+  return mix(c, crisp(action, at, grain), reach.r);
+}
+/** Ele como está agora, com o braço onde o gesto o levou. */
+vec4 posed(vec2 p) { float front; return gesture(still(p), p, front); }
 ${TUG}/** Cabelo mexido: só onde os cachos saíram do lugar, a imagem parada dá lugar a eles, por baixo da mão. */
 vec4 tousled(vec4 c, vec2 p, float front) {
   if (curly < 0.5) return c;
@@ -375,17 +388,7 @@ vec4 art(vec2 u) {
   }
 
   float front = 0.0;
-  vec4 c = pulled(visitor(plant(mug(paper(still(p), p), p), p), p), p);
-  if (acting > 0.5) {
-    vec2 b = (p - box.xy) / box.zw;
-    // a beirada da folha fica de fora: ali a leitura pega o quadro vizinho e risca uma linha
-    if (b.x > 0.006 && b.y > 0.004 && b.x < 0.994 && b.y < 0.996) {
-      vec2 at = (cell.xy + b) * cell.zw;
-      vec4 reach = clamp((texture2D(gate, at) - 0.03) / 0.94, 0.0, 1.0);
-      c = mix(c, crisp(action, at, grain), reach.r);
-      front = veiled * reach.g;
-    }
-  }
+  vec4 c = pulled(gesture(visitor(plant(mug(paper(still(p), p), p), p), p), p, front), p);
   c = tousled(c, p, front);
   return vec4(min(c.rgb * light, vec3(c.a)), c.a);
 }
@@ -561,17 +564,51 @@ export async function createDesk(
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, row, at.cols, at.rows, gl.RGBA, gl.UNSIGNED_BYTE, bytes)
   }
+  /** Com o braço fora do lugar, olha o que está desenhado em volta do dedo; nulo onde vale o contorno de sempre. */
+  let scope: { target: WebGLFramebuffer; bytes: Uint8Array } | null = null
+  let felt: { when: number; found: Felt | null } = { when: 0, found: null }
+  const feel = (x: number, y: number, quick: boolean) => {
+    if (frame < 0 || !staged || gl.isContextLost()) return null
+    const [x0, y0, w, h] = staged.action.box
+    if (x < x0 - 50 || y < y0 - 50 || x > x0 + w + 50 || y > y0 + h + 50) return null
+    if (quick && performance.now() - felt.when < 90) return felt.found
+    const { size, span } = FEEL
+    gl.activeTexture(gl.TEXTURE0 + SHEET_UNIT + 1)
+    if (!scope) {
+      const texture = gl.createTexture()
+      gl.bindTexture(gl.TEXTURE_2D, texture)
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
+      for (const side of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, side, gl.CLAMP_TO_EDGE)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+      scope = { target: gl.createFramebuffer()!, bytes: new Uint8Array(size * size * 4) }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, scope.target)
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0)
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, scope.target)
+    gl.viewport(0, 0, size, size)
+    gl.uniform4f(uniforms.view, (x - span / 2) / ART.width, (y - span / 2) / ART.height, span / ART.width, span / ART.height)
+    gl.uniform1f(uniforms.time, 0)
+    gl.uniform1f(uniforms.nod, 0)
+    gl.uniform4f(uniforms.tug, 0, 0, 0, 0)
+    gl.drawArrays(gl.TRIANGLES, 0, 3)
+    gl.readPixels(0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, scope.bytes)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    felt = { when: performance.now(), found: feelEdge(scope.bytes, x, y) }
+    return felt.found
+  }
+
   // o resto chega em ordem de uso, com ele já na tela: mãos, peças soltas e cachos
   ;(async () => {
     await fetchHands()
     const [zones] = await Promise.all([load(sources.zones), fetchPieces()])
     if (cancelled()) return
     play = new Play(zones)
+    play.feel = feel
     const [strands] = await Promise.all([sources.strands(), pause(400)])
     play.hair = new Hair(strands)
     await fetchCurls()
   })().catch(() => {})
-  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); hands = pieces = false; pass = null })
+  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); hands = pieces = false; pass = null; scope = null })
   canvas.addEventListener('webglcontextrestored', async () => {
     main = build(gl, VERTEX, FRAGMENT, ['a'])
     if (!await settle(gl, main) || cancelled()) return
@@ -608,6 +645,8 @@ export async function createDesk(
   const mouse = new MouseHand()
   let poses: Pose[] = []
   let clock = 0
+  /** Tempo que o braço passou parado no mouse porque alguém segurava a camisa. */
+  let halted = 0
   let run: Run | null = null
   /** Usando o mouse: até `solo` a outra mão digita; depois descansa, e em `end` ele volta ao teclado. */
   let errand: { solo: number; end: number; done: () => void } | null = null
@@ -660,7 +699,7 @@ export async function createDesk(
     if (errand) {
       const { done } = errand
       const over = new Promise<void>(resolve => { errand!.done = () => { done(); resolve() } })
-      mouse.leave(clock, 2.6)
+      mouse.leave(clock - halted, 2.6)
       await over
     }
     if (!typist.idle) await new Promise<void>(over => { settled = over })
@@ -675,10 +714,12 @@ export async function createDesk(
       if (!run) {
         frame = -1
         if (errand) {
-          if (time < errand.solo && !tapping) typist.solo()
+          if (play?.tug.hold) halted += dt // seguraram a camisa: o braço espera soltar
+          const now = time - halted
+          if (now < errand.solo && !tapping) typist.solo()
           else typist.rest(tapping)
-          if (time >= errand.end) mouse.leave(time)
-          frame = mouse.at(time)
+          if (now >= errand.end) mouse.leave(now)
+          frame = mouse.at(now)
           if (frame < 0) { const { done } = errand; errand = null; done() }
         } else if (next && !tapping) {
           if (next.mouse) typist.solo()
@@ -687,7 +728,7 @@ export async function createDesk(
         if (hands) poses = typist.at(time)
         // A ação parte das mãos em descanso: espera o último toque terminar.
         if (typist.idle && settled) { settled(); settled = undefined }
-        if (next && !tapping && !errand && !play?.hair?.messy && (next.mouse ? typist.rightFree : typist.idle)) { const { begin } = next; next = null; begin() }
+        if (next && !tapping && !errand && !play?.hair?.messy && !play?.tug.hold && (next.mouse ? typist.rightFree : typist.idle)) { const { begin } = next; next = null; begin() }
       }
       if (run) {
         let left = (time - run.since) * 1000 * run.speed
@@ -816,8 +857,9 @@ export async function createDesk(
       await new Promise<void>(begin => { next = { media: loaded, mouse: true, begin } })
       stage(loaded)
       await new Promise<void>(done => {
-        errand = { solo: clock + mix, end: clock + mix + alone, done }
-        mouse.start(clock)
+        const now = clock - halted
+        errand = { solo: now + mix, end: now + mix + alone, done }
+        mouse.start(now)
       })
       drop(loaded)
     },

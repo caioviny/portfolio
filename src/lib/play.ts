@@ -5,7 +5,7 @@
 import zones from '../assets/capa/zonas.json'
 import { Mug, Paper, Shirt } from './fabric'
 import type { Hair } from './hair'
-import { Tug } from './tug'
+import { Tug, type Felt } from './tug'
 
 export type Zone = 'nada' | 'camisa' | 'cabelo' | 'mao-esquerda' | 'mao-direita' | 'olho-direito' | 'olho-esquerdo' | 'caneca' | 'mapa' | 'mouse' | 'teclado' | 'tela' | 'folhas' | 'vaso'
 const NAMES: Zone[] = ['nada', 'camisa', 'cabelo', 'mao-esquerda', 'mao-direita', 'olho-direito', 'olho-esquerdo', 'caneca', 'mapa', 'mouse', 'teclado', 'tela', 'folhas', 'vaso']
@@ -33,6 +33,8 @@ export class Play {
   readonly shirt: Shirt
   /** Ponta da camisa esticada. */
   readonly tug = new Tug()
+  /** Beirada da camisa como está na tela, quando um gesto tirou o braço do lugar (quem lê é lib/desk.ts); `quick` aceita a leitura de há pouco. */
+  feel: ((x: number, y: number, quick: boolean) => Felt | null) | null = null
   /** Chega depois das outras peças. */
   hair: Hair | null = null
   readonly paper = new Paper()
@@ -73,8 +75,9 @@ export class Play {
   }
 
   /** `size`: folga em volta do dedo; encostar bem na beirada da camisa também pega. */
-  zone(x: number, y: number, size = 0): Zone {
-    const zone = this.under(x, y)
+  zone(x: number, y: number, size = 0, quick = false): Zone {
+    const zone = this.under(x, y), felt = zone === 'nada' || zone === 'camisa' ? this.feel?.(x, y, quick) : null
+    if (felt) return felt.cloth || felt.distance < size ? 'camisa' : 'nada'
     return zone === 'nada' && size && Tug.rim(x, y) < size ? 'camisa' : zone
   }
   private under(x: number, y: number): Zone {
@@ -97,7 +100,7 @@ export class Play {
 
   press(zone: Zone, x: number, y: number, tip = 0) {
     this.held = zone
-    if (zone === 'camisa') { if (!this.tug.grab(x, y, tip)) this.shirt.grab(x, y) }
+    if (zone === 'camisa') { if (!this.tug.grab(x, y, tip, this.feel?.(x, y, false))) this.shirt.grab(x, y) }
     else if (zone === 'cabelo') { this.hair?.grab(x, y, tip); this.ruffled = this.time }
     else if (zone === 'mapa') this.paper.grab(x, y)
     else if (zone === 'caneca') this.mug.grab(x)

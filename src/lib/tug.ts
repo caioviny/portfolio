@@ -20,6 +20,39 @@ const near = (list: Hold[], x: number, y: number) => {
   return { hold: best, distance: least }
 }
 
+/** O que há em volta do dedo quando um gesto tirou o braço do lugar: pano embaixo dele, e a beirada mais próxima. */
+export interface Felt { cloth: boolean; hold: Hold; distance: number }
+/** Quadro lido da tela: pontos por lado e quanto ele cobre da arte. */
+export const FEEL = { size: 120, span: 240 }
+
+/** Acha a beirada da camisa no desenho lido em volta de (x, y). */
+export function feelEdge(bytes: Uint8Array, x: number, y: number): Felt {
+  const { size, span } = FEEL, unit = span / size, half = size / 2
+  // 1 pano, 2 fundo (parede, mesa ou notebook), 0 pele e o resto; a leitura vem de baixo para cima
+  const kind = new Uint8Array(size * size)
+  for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
+    const k = ((size - 1 - j) * size + i) * 4, r = bytes[k], g = bytes[k + 1], b = bytes[k + 2], a = bytes[k + 3]
+    kind[j * size + i] = a < 110 ? 2 : b - r > 0.2 * a && r < 0.5 * b ? 1 : Math.min(r, g, b) > 0.5 * a ? 2 : 0
+  }
+  const at = (i: number, j: number) => (i < 0 || j < 0 || i >= size || j >= size ? 0 : kind[Math.round(j) * size + Math.round(i)])
+  let distance = 1e9, hold = RIM[0]
+  for (let j = 12; j < size - 12; j++) for (let i = 12; i < size - 12; i++) {
+    if (kind[j * size + i] !== 1) continue
+    const far = Math.hypot(i + 0.5 - half, j + 0.5 - half) * unit
+    if (far >= distance || (at(i + 1, j) === 1 && at(i - 1, j) === 1 && at(i, j + 1) === 1 && at(i, j - 1) === 1)) continue
+    let nx = 0, ny = 0
+    for (let v = -11; v <= 11; v++) for (let u = -11; u <= 11; u++) if (u * u + v * v <= 121 && at(i + u, j + v) === 1) { nx -= u; ny -= v }
+    const long = Math.hypot(nx, ny)
+    if (long < 60) continue
+    nx /= long
+    ny /= long
+    if (at(i + nx * 4, j + ny * 4) !== 2) continue
+    distance = far
+    hold = { ...RIM[0], x: x + (i + 0.5 - half) * unit, y: y + (j + 0.5 - half) * unit, nx, ny }
+  }
+  return { cloth: at(half, half) === 1, hold, distance }
+}
+
 export class Tug {
   hold: Hold | null = null
   /** Quanto a ponta está fora do lugar. */
@@ -34,8 +67,8 @@ export class Tug {
   static rim(x: number, y: number) { return near(RIM, x, y).distance }
 
   /** Tenta pegar uma ponta em volta do dedo; `size` é o raio dele. */
-  grab(x: number, y: number, size: number) {
-    const tip = near(TIPS, x, y), rim = near(RIM, x, y)
+  grab(x: number, y: number, size: number, felt: Felt | null = null) {
+    const tip = near(TIPS, x, y), rim = felt ?? near(RIM, x, y)
     const found = tip.distance < Math.max(30, size * 0.9) ? tip.hold : rim.distance < Math.max(44, size * 1.25) ? rim.hold : null
     if (!found) return false
     if (found !== this.hold) { this.dx = this.dy = this.vx = this.vy = 0 }
@@ -83,7 +116,7 @@ export class Tug {
   }
 }
 
-/** Desenho do pano esticado: precisa de `still` (a imagem parada) e de `crease` (a luz da dobra), de lib/desk.ts. */
+/** Desenho do pano esticado: precisa de `posed` (ele como está agora) e de `crease` (a luz da dobra), de lib/desk.ts. */
 export const TUG = `
 uniform vec4 tug; // de onde a ponta saiu e quanto foi levada
 uniform vec4 tugAt; // para fora da roupa, largura e fundo do pano que vem junto
@@ -107,14 +140,14 @@ vec4 pulled(vec4 c, vec2 p) {
   float t = 0.5 * (low + high);
   if (t < 0.004) return c;
   vec2 s = p - d * t;
-  vec4 l = still(s);
+  vec4 l = posed(s);
   // bico da gola: ele saiu do lugar, e embaixo aparece a camisa
   if (dot(tugIn, tugIn) > 0.5) {
     float depth = -dot(q, tugAt.xy), bare = clamp((dot(q, tugIn.xy) + 9.0) / 4.0, 0.0, 1.0) * clamp((dot(q, tugIn.zw) + 12.0) / 4.0, 0.0, 1.0);
     bare *= smoothstep(0.02, 0.10, t) * smoothstep(72.0, 58.0, depth) * smoothstep(-14.0, -8.0, depth) * smoothstep(0.17, 0.30, (c.b - c.r) / max(c.a, 0.02));
-    if (bare > 0.004) c = mix(c, still(p + tugAt.xy * (max(depth, 0.0) * 1.35 + 24.0)), bare);
+    if (bare > 0.004) c = mix(c, posed(p + tugAt.xy * (max(depth, 0.0) * 1.35 + 24.0)), bare);
   }
-  float m = smoothstep(0.45, 1.0, l.a) * smoothstep(0.17, 0.30, (l.b - l.r) / max(l.a, 0.02));
+  float m = smoothstep(0.45, 1.0, l.a) * smoothstep(0.17, 0.30, (l.b - l.r) / max(l.a, 0.02)) * smoothstep(0.58, 0.42, l.r / max(l.b, 0.02));
   if (dot(tugIn, tugIn) > 0.5) m *= clamp(dot(s - tug.xy, tugIn.xy) + 2.0, 0.0, 1.0) * clamp(dot(s - tug.xy, tugIn.zw) + 2.0, 0.0, 1.0);
   if (m < 0.004) return c;
   // pregas: saem da ponta em leque e somem na base
