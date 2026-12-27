@@ -3,7 +3,7 @@ import { useReducedMotion } from 'framer-motion'
 import { Check, Copy, FileDown, Github, Mail } from 'lucide-react'
 import { fitQuad } from '../lib/quad'
 import scene from '../assets/contato/cena.webp'
-import thumbSheet from '../assets/contato/polegar.webp'
+import handSheet from '../assets/contato/indicador.webp'
 import portrait from '../assets/contato/eu.webp'
 import contours from '../assets/contato/curvas.svg'
 import './contact.css'
@@ -23,13 +23,14 @@ const ROWS: { label: string; value: string; href: string; color: string; opening
 ]
 
 /**
- * A cena é uma imagem de 2400 x 1080 com as mãos e o aparelho. A tela é HTML encaixado nos quatro cantos do vidro,
- * e por cima vem o polegar direito: 5 quadros por linha para deslizar e mais um, por linha, encostando no vidro.
+ * A cena é uma imagem de 2400 x 1080 com a mão esquerda segurando o aparelho. A tela é HTML encaixado nos quatro cantos
+ * do vidro, e por cima vem a mão direita, em 5 quadros: do indicador no ar até ele encostar. Ela foi desenhada na linha 1
+ * da lista e desce ou sobe `row` pixels por linha.
  */
 const SCENE = { w: 2400, h: 1080 }
-const GLASS: [number, number][] = [[1257.51, 126.87], [1622.65, 126.87], [1625.27, 920.84], [1254.88, 920.84]]
-const PHONE = { x: 1440, y: 524, top: 107, w: 392 }
-const THUMB = { x: 1465, y: 430, w: 480, h: 650, cols: 6, perRow: 5, press: 16 }
+const GLASS: [number, number][] = [[1257.49, 126.82], [1622.47, 126.82], [1625.09, 920.46], [1254.86, 920.46]]
+const PHONE = { x: 1441, top: 105, w: 388 }
+const HAND = { x: 1500, y: 470, w: 1020, h: 730, cols: 2, last: 4, row: 72.24 }
 const SCREEN = { w: 390, h: 844, list: 452, row: 76 }
 const NAV = 74 // o aparelho começa abaixo do menu
 const ZOOM = 1.018 // sobra para a cena se mover com o mouse
@@ -43,7 +44,7 @@ export default function ContactSection() {
   const appRef = useRef<HTMLDivElement>(null)
   const shadowRef = useRef<HTMLSpanElement>(null)
   /** Estado da mão, lido a cada quadro sem passar pelo React. */
-  const hand = useRef({ aim: 1, at: 1, speed: 0, press: false, busy: false, held: false, since: 0 })
+  const hand = useRef({ aim: 1, at: 1, speed: 0, press: false, dip: 0, busy: false, held: false, since: 0 })
   const calm = !!useReducedMotion()
   const [upright, setUpright] = useState(false)
   const [opened, setOpened] = useState(0)
@@ -51,7 +52,7 @@ export default function ContactSection() {
   const [clock, setClock] = useState('')
   const glass = useMemo(() => fitQuad(SCREEN.w, SCREEN.h, GLASS).css, [])
 
-  /* A cena cobre a seção com o aparelho sempre inteiro; o polegar desliza até a linha da vez. */
+  /* A cena cobre a seção com o aparelho sempre inteiro; o indicador vai até a linha da vez. */
   useEffect(() => {
     const section = sectionRef.current!, stage = stageRef.current!, canvas = canvasRef.current!, shadow = shadowRef.current!
     const links = [...listRef.current!.querySelectorAll('a')]
@@ -84,22 +85,26 @@ export default function ContactSection() {
     const paint = (n: number) => {
       if (n === shown || !sheet.naturalWidth) return
       shown = n
-      ctx.clearRect(0, 0, THUMB.w, THUMB.h)
-      ctx.drawImage(sheet, (n % THUMB.cols) * THUMB.w, Math.floor(n / THUMB.cols) * THUMB.h, THUMB.w, THUMB.h, 0, 0, THUMB.w, THUMB.h)
+      ctx.clearRect(0, 0, HAND.w, HAND.h)
+      ctx.drawImage(sheet, (n % HAND.cols) * HAND.w, Math.floor(n / HAND.cols) * HAND.h, HAND.w, HAND.h, 0, 0, HAND.w, HAND.h)
     }
     const step = (t: number) => {
       const dt = Math.min(0.032, (t - before) / 1000 || 0.016)
       before = t
-      // Enquanto ninguém mexe, o polegar passeia pelos contatos.
+      // Enquanto ninguém mexe, o indicador passeia pelos contatos.
       if (!h.held && !h.busy && !calm && t - h.since > 2800) { h.since = t; h.aim = (h.aim + 1) % ROWS.length }
       if (calm) { h.at = h.aim; h.speed = 0 } else {
         const [pull, drag] = h.busy ? [460, 39] : [190, 25]
         h.speed += ((h.aim - h.at) * pull - h.speed * drag) * dt
         h.at += h.speed * dt
       }
-      paint(h.press ? THUMB.press + h.aim : Math.max(0, Math.min(THUMB.press - 1, Math.round(h.at * THUMB.perRow))))
-      shadow.style.transform = `translateY(${h.at * SCREEN.row + 15}px)`
-      shadow.style.opacity = h.press ? '0.72' : '0.46'
+      h.dip += ((h.press ? 1 : 0) - h.dip) * Math.min(1, dt * (h.press ? 34 : 18))
+      paint(Math.round(h.dip * HAND.last))
+      // no ar, a mão nunca fica parada de todo; ao trocar de linha, gira de leve no pulso
+      const air = calm ? 0 : 1 - h.dip, sway = Math.sin(t / 900) * 1.6 * air
+      canvas.style.transform = `translate(${Math.cos(t / 1300) * 1.2 * air}px, ${(h.at - 1) * HAND.row + sway}px) rotate(${(1 - h.at) * 0.5 + h.speed * 0.12}deg)`
+      shadow.style.transform = `translate(${10 - h.dip * 8}px, ${h.at * SCREEN.row + 46 - h.dip * 10 + sway}px) rotate(31deg)`
+      shadow.style.opacity = `${0.42 + h.dip * 0.3}`
       const near = Math.round(h.at)
       links.forEach((a, i) => { a.toggleAttribute('data-aim', i === near); a.toggleAttribute('data-press', h.press && i === h.aim) })
       px += (toX - px) * 0.06
@@ -116,8 +121,8 @@ export default function ContactSection() {
     const resize = new ResizeObserver(measure)
     resize.observe(section)
     section.addEventListener('pointermove', onMove)
-    // Só anima com a seção na tela, e a folha do polegar só baixa quando ela se aproxima.
-    const nearby = new IntersectionObserver(([entry]) => { if (entry.isIntersecting && !sheet.src) sheet.src = thumbSheet }, { rootMargin: '150% 0px' })
+    // Só anima com a seção na tela, e a folha da mão só baixa quando ela se aproxima.
+    const nearby = new IntersectionObserver(([entry]) => { if (entry.isIntersecting && !sheet.src) sheet.src = handSheet }, { rootMargin: '150% 0px' })
     const visible = new IntersectionObserver(([entry]) => {
       cancelAnimationFrame(frame)
       if (entry.isIntersecting) { before = performance.now(); h.since = before; frame = requestAnimationFrame(step) }
@@ -141,7 +146,7 @@ export default function ContactSection() {
   const hold = (row: number) => { hand.current.held = true; if (!hand.current.busy) hand.current.aim = row }
   const release = () => { hand.current.held = false; hand.current.since = performance.now() }
 
-  /* Toque: o polegar chega, encosta, o aplicativo nasce no ícone e toma a tela, e só então o endereço abre. */
+  /* Toque: o indicador chega, encosta, o aplicativo nasce no ícone e toma a tela, e só então o endereço abre. */
   const passing = useRef(false)
   const tap = async (e: MouseEvent<HTMLAnchorElement>, row: number) => {
     if (passing.current) { passing.current = false; return }
@@ -181,11 +186,11 @@ export default function ContactSection() {
     setTimeout(() => setCopied(false), 2000)
   }
 
-  const box: CSSProperties = { left: THUMB.x, top: THUMB.y, width: THUMB.w, height: THUMB.h }
+  const box: CSSProperties = { left: HAND.x, top: HAND.y, width: HAND.w, height: HAND.h }
   return (
     <section id="contato" ref={sectionRef} className={`ct${upright ? ' is-upright' : ''}`} aria-label="Contato">
       <div className="ct-stage" ref={stageRef}>
-        <img className="ct-photo" src={scene} width={SCENE.w} height={SCENE.h} loading="lazy" draggable={false} alt="Mãos segurando um celular diante da mesa de trabalho, com código aberto no monitor ao fundo" />
+        <img className="ct-photo" src={scene} width={SCENE.w} height={SCENE.h} loading="lazy" draggable={false} alt="Mão esquerda segurando um celular e indicador direito tocando na tela, com código aberto no monitor ao fundo" />
         <div className="ct-screen" style={{ transform: glass }} onPointerLeave={release}>
           <div className="ct-cover">
             <img src={contours} alt="" loading="lazy" draggable={false} />
@@ -219,7 +224,7 @@ export default function ContactSection() {
           <span className="ct-glare" aria-hidden="true" />
           <span className="ct-bar" aria-hidden="true" />
         </div>
-        <canvas className="ct-thumb" ref={canvasRef} width={THUMB.w} height={THUMB.h} style={box} aria-hidden="true" />
+        <canvas className="ct-hand" ref={canvasRef} width={HAND.w} height={HAND.h} style={box} aria-hidden="true" />
       </div>
 
       <div className="ct-text">

@@ -1,4 +1,4 @@
-/* Contato: em primeira pessoa, as mãos seguram o celular; a tela é HTML encaixado no vidro. */
+/* Contato: em primeira pessoa, uma mão segura o celular e a outra toca; a tela é HTML encaixado no vidro. */
 .ct {
   position: relative; height: calc(100svh - 77px); min-height: 540px;
   overflow: hidden; overflow: clip; /* clip: o foco em um link não rola a cena por dentro */
@@ -7,8 +7,9 @@
 .ct::after { content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none; background: linear-gradient(90deg, rgba(8, 16, 42, 0.82), rgba(8, 16, 42, 0.52) 26%, transparent 46%); }
 .ct.is-upright::after { background: linear-gradient(rgba(8, 16, 42, 0.7), transparent 34%); }
 .ct-stage { position: absolute; left: 0; top: 0; width: 2400px; height: 1080px; transform-origin: 0 0; will-change: transform; }
-.ct-photo, .ct-thumb { position: absolute; display: block; max-width: none; user-select: none; pointer-events: none; }
+.ct-photo, .ct-hand { position: absolute; display: block; max-width: none; user-select: none; pointer-events: none; }
 .ct-photo { inset: 0; width: 2400px; height: 1080px; }
+.ct-hand { transform-origin: 92% 100%; will-change: transform; }
 .ct[data-gap] .ct-photo { -webkit-mask-image: linear-gradient(transparent, #000 9%); mask-image: linear-gradient(transparent, #000 9%); }
 
 .ct-text { position: absolute; z-index: 3; left: max(1.5rem, 6.2vw); top: 50%; width: min(30vw, 440px); transform: translateY(-50%); }
@@ -50,8 +51,8 @@
 .ct-icon svg { width: 23px; height: 23px; }
 .ct-label { font-size: 16.5px; line-height: 1.2; color: #B4C1DD; white-space: nowrap; }
 .ct-label b { display: block; margin-bottom: 2px; font-size: 19.5px; font-weight: 600; color: #fff; }
-.ct-ripple { position: absolute; left: 322px; top: 38px; width: 40px; height: 40px; margin: -20px; border-radius: 50%; background: #C9DAFF; opacity: 0; pointer-events: none; }
-.ct-shadow { position: absolute; left: 296px; top: 452px; width: 130px; height: 62px; border-radius: 50%; background: #050A16; filter: blur(15px); opacity: 0.46; pointer-events: none; }
+.ct-ripple { position: absolute; left: 306px; top: 38px; width: 40px; height: 40px; margin: -20px; border-radius: 50%; background: #C9DAFF; opacity: 0; pointer-events: none; }
+.ct-shadow { position: absolute; left: 294px; top: 418px; width: 260px; height: 58px; border-radius: 40px; background: #050A16; filter: blur(13px); opacity: 0.42; pointer-events: none; transform-origin: 28px 50%; }
 .ct-app { position: absolute; z-index: 3; inset: 0; display: grid; place-content: center; padding: 0 40px; text-align: center; opacity: 0; pointer-events: none; }
 .ct-app div { display: grid; justify-items: center; gap: 20px; }
 .ct-app svg { width: 96px; height: 96px; }

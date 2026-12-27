@@ -5,9 +5,10 @@
 .ft-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.95rem 0.85rem; }
 .ft-cards li { perspective: 700px; animation: ft-in 0.55s calc(0.25s + var(--i) * 0.06s) cubic-bezier(0.2, 1.1, 0.4, 1) backwards; }
 @keyframes ft-in { from { opacity: 0; transform: translateY(26px) rotateX(-35deg); } }
+/* o que salta do cartão se move no próprio plano: com profundidade de verdade, na volta passava para trás do fundo branco */
 .ft-card {
   position: relative; display: flex; align-items: center; gap: 0.8rem; height: 100%; min-height: 74px; padding: 0.6rem 0.85rem; border-radius: 12px; background: #fff;
-  box-shadow: 0 5px 0 color-mix(in srgb, var(--accent) 48%, #fff); transform-style: preserve-3d;
+  box-shadow: 0 5px 0 color-mix(in srgb, var(--accent) 48%, #fff);
   transform: rotateX(calc(var(--py, 0) * -16deg)) rotateY(calc(var(--px, 0) * 18deg)); transition: transform 0.18s ease-out, box-shadow 0.25s;
 }
 .ft-card > i {
@@ -17,8 +18,8 @@
 .ft-card > div { min-width: 0; transition: transform 0.35s cubic-bezier(0.3, 1.4, 0.5, 1); }
 @media (hover: hover) {
   .ft-cards li:hover .ft-card { transform: translateY(-5px) rotateX(calc(var(--py, 0) * -16deg)) rotateY(calc(var(--px, 0) * 18deg)); box-shadow: 0 9px 0 color-mix(in srgb, var(--accent) 60%, #fff), 0 24px 26px -12px color-mix(in srgb, var(--accent) 45%, transparent); }
-  .ft-cards li:hover i { transform: translateZ(34px) rotate(-7deg) scale(1.08); }
-  .ft-cards li:hover .ft-card > div { transform: translateZ(18px); }
+  .ft-cards li:hover i { transform: translate(calc(var(--px, 0) * 9px), calc(var(--py, 0) * 8px - 2px)) rotate(-7deg) scale(1.13); }
+  .ft-cards li:hover .ft-card > div { transform: translate(calc(var(--px, 0) * 5px + 3px), calc(var(--py, 0) * 4px)); }
 }
 
 /* Tela grande: sobra altura, então tudo cresce */

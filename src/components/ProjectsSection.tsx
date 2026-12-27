@@ -449,7 +449,7 @@ export default function ProjectsSection() {
                   <div className="p3-more">
                     <motion.div className="p3-tech" variants={fromFloor}>
                       <h4>Tecnologias</h4>
-                      <ul>{project.technologies.map(t => <li key={t}>{t}</li>)}</ul>
+                      <ul>{project.technologies.map(t => <li key={t}><span><b>{t}</b><b aria-hidden="true">{t}</b></span></li>)}</ul>
                     </motion.div>
                     <motion.div className="p3-features" variants={fromFloor}>
                       <h4>Funcionalidades</h4>

@@ -112,7 +112,16 @@
 /* cada bloco no seu plano: sem isto, com a cena inclinada, o navegador erra em qual cartão o cursor está */
 .p3-tech, .p3-features { isolation: isolate; position: relative; transform-style: flat; }
 .p3-tech ul { display: flex; flex-wrap: wrap; gap: 0.7rem 0.5rem; list-style: none; }
-.p3-tech li { padding: 0.35rem 0.7rem; border-radius: 7px; background: #fff; font-size: 0.85rem; font-weight: 600; box-shadow: 0 4px 0 color-mix(in srgb, var(--accent) 55%, #fff); }
+/* Cada tecnologia é um bloco: com o cursor em cima, ele rola e mostra o lado colorido */
+.p3-tech li { position: relative; perspective: 420px; font-size: 0.85rem; font-weight: 600; --deep: 16px; }
+.p3-tech li::before { content: ''; position: absolute; inset: 4px 0 -4px; border-radius: 7px; background: color-mix(in srgb, var(--accent) 55%, #fff); transition: transform 0.3s, background-color 0.3s; }
+.p3-tech span { position: relative; display: block; height: calc(var(--deep) * 2); transform-style: preserve-3d; transform: translateZ(calc(var(--deep) * -1)); transition: transform 0.55s cubic-bezier(0.35, 1.5, 0.45, 1); pointer-events: none; }
+.p3-tech b { display: flex; align-items: center; height: 100%; padding: 0 0.7rem; border-radius: 7px; font-weight: 600; white-space: nowrap; background: #fff; transform: translateZ(var(--deep)); -webkit-backface-visibility: hidden; backface-visibility: hidden; }
+.p3-tech b + b { position: absolute; inset: 0; color: #fff; background: var(--accent); transform: rotateX(-90deg) translateZ(var(--deep)); }
+@media (hover: hover) {
+  .p3-tech li:hover span { transform: translateY(-3px) translateZ(calc(var(--deep) * -1)) rotateX(90deg); }
+  .p3-tech li:hover::before { background: color-mix(in srgb, var(--accent) 65%, #0F172A); }
+}
 
 /* Celular e janelas baixas */
 .is-stacked .p3-heading { display: none; }
