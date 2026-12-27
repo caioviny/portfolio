@@ -13,6 +13,9 @@ const TIPS: Hold[] = [
   { x: 1123, y: 768, nx: -0.296, ny: 0.955, wide: 74, deep: 112, most: 62, into: [0.995, -0.097, -0.767, -0.642] },
   { x: 1283, y: 769, nx: 0.282, ny: 0.959, wide: 74, deep: 112, most: 62, into: [-0.999, -0.052, 0.81, -0.584] },
 ]
+/** Distância de um ponto da camisa até a gola; dentro dela é negativa. O desenho usa a mesma conta. */
+const COLLAR = [1202, 94, 775]
+const collar = (x: number, y: number) => Math.max(Math.abs(x - COLLAR[0]) - COLLAR[1], y - COLLAR[2])
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v))
 const near = (list: Hold[], x: number, y: number) => {
   let best = list[0], least = 1e9
@@ -21,22 +24,27 @@ const near = (list: Hold[], x: number, y: number) => {
 }
 
 /** O que há em volta do dedo quando um gesto tirou o braço do lugar: pano embaixo dele, e a beirada mais próxima. */
-export interface Felt { cloth: boolean; hold: Hold; distance: number }
+export interface Felt { cloth: boolean; hold: Hold; distance: number; cuff: Cuff | null }
+/** Onde a manga termina: centro da mão e distância até o punho. */
+interface Cuff { x: number; y: number; r: number }
+/** Punhos com as mãos no teclado. */
+const CUFFS: Cuff[] = [{ x: 1058, y: 1150, r: 60 }, { x: 1342, y: 1150, r: 60 }]
 /** Quadro lido da tela: pontos por lado e quanto ele cobre da arte. */
-export const FEEL = { size: 120, span: 240 }
+export const FEEL = { size: 150, span: 360 }
 
 /** Acha a beirada da camisa no desenho lido em volta de (x, y). */
 export function feelEdge(bytes: Uint8Array, x: number, y: number): Felt {
   const { size, span } = FEEL, unit = span / size, half = size / 2
-  // 1 pano, 2 fundo (parede, mesa ou notebook), 0 pele e o resto; a leitura vem de baixo para cima
+  // 1 pano, 2 fundo (parede, mesa ou notebook), 3 pele, 0 o resto; a leitura vem de baixo para cima
   const kind = new Uint8Array(size * size)
   for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
     const k = ((size - 1 - j) * size + i) * 4, r = bytes[k], g = bytes[k + 1], b = bytes[k + 2], a = bytes[k + 3]
-    kind[j * size + i] = a < 110 ? 2 : b - r > 0.2 * a && r < 0.5 * b ? 1 : Math.min(r, g, b) > 0.5 * a ? 2 : 0
+    kind[j * size + i] = a < 110 ? 2 : b - r > 0.2 * a && r < 0.5 * b ? 1 : Math.min(r, g, b) > 0.5 * a ? 2 : r > g * 1.12 && g > b * 1.08 && r > 0.25 * a ? 3 : 0
   }
   const at = (i: number, j: number) => (i < 0 || j < 0 || i >= size || j >= size ? 0 : kind[Math.round(j) * size + Math.round(i)])
-  let distance = 1e9, hold = RIM[0]
-  for (let j = 12; j < size - 12; j++) for (let i = 12; i < size - 12; i++) {
+  let distance = 1e9, within = 1e9, hold = RIM[0]
+  const most = Math.ceil(70 / unit)
+  for (let j = half - most; j < half + most; j++) for (let i = half - most; i < half + most; i++) {
     if (kind[j * size + i] !== 1) continue
     const far = Math.hypot(i + 0.5 - half, j + 0.5 - half) * unit
     if (far >= distance || (at(i + 1, j) === 1 && at(i - 1, j) === 1 && at(i, j + 1) === 1 && at(i, j - 1) === 1)) continue
@@ -47,10 +55,38 @@ export function feelEdge(bytes: Uint8Array, x: number, y: number): Felt {
     nx /= long
     ny /= long
     if (at(i + nx * 4, j + ny * 4) !== 2) continue
+    // com mais camisa logo adiante é o lado de dentro do braço, e não uma ponta
+    let ahead = false
+    for (const turn of [0, -0.5, 0.5]) {
+      const ux = nx * Math.cos(turn) - ny * Math.sin(turn), uy = nx * Math.sin(turn) + ny * Math.cos(turn)
+      for (let k = 6; k < 42 && !ahead; k++) ahead = at(i + ux * k, j + uy * k) === 1
+    }
+    if (ahead) { within = Math.min(within, far); continue }
+    // onde o corpo some atrás da mesa não há ponta para puxar
+    const wx = x + (i + 0.5 - half) * unit, wy = y + (j + 0.5 - half) * unit
+    if (ny > 0.5 && wy > 1090 && wx > 1020 && wx < 1395) continue
     distance = far
-    hold = { ...RIM[0], x: x + (i + 0.5 - half) * unit, y: y + (j + 0.5 - half) * unit, nx, ny }
+    hold = { ...RIM[0], x: wx, y: wy, nx, ny }
   }
-  return { cloth: at(half, half) === 1, hold, distance }
+  if (within < distance) distance = 1e9
+  return { cloth: at(half, half) === 1, hold, distance, cuff: distance < 1e9 ? wrist(kind, x, y, hold) : null }
+}
+
+/** Acha a mão mais perto da ponta puxada: o pano fica preso no punho dela. */
+function wrist(kind: Uint8Array, x: number, y: number, hold: Hold): Cuff | null {
+  const { size, span } = FEEL, unit = span / size, half = size / 2
+  const skin: [number, number, number][] = []
+  for (let j = 1; j < size - 1; j++) for (let i = 1; i < size - 1; i++) {
+    const k = j * size + i
+    if (kind[k] !== 3 || kind[k - 1] !== 3 || kind[k + 1] !== 3 || kind[k - size] !== 3 || kind[k + size] !== 3) continue
+    const wx = x + (i + 0.5 - half) * unit, wy = y + (j + 0.5 - half) * unit
+    if (wy > 790) skin.push([wx, wy, Math.hypot(wx - hold.x, wy - hold.y)]) // acima disso é o pescoço
+  }
+  if (skin.length < 12) return null
+  const near = skin.reduce((a, b) => (b[2] < a[2] ? b : a))
+  const palm = skin.filter(([a, b]) => Math.hypot(a - near[0], b - near[1]) < 80)
+  const cx = palm.reduce((sum, [a]) => sum + a, 0) / palm.length, cy = palm.reduce((sum, [, b]) => sum + b, 0) / palm.length
+  return { x: cx, y: cy, r: Math.hypot(near[0] - cx, near[1] - cy) + 6 }
 }
 
 export class Tug {
@@ -58,6 +94,11 @@ export class Tug {
   /** Quanto a ponta está fora do lugar. */
   dx = 0
   dy = 0
+  /** Em quantos pixels, a partir da gola, o pano passa de preso a solto; 0 quando a ponta puxada é a da gola. */
+  tie = 0
+  /** O mesmo para o punho: centro da mão, raio e quantos pixels até ficar solto. */
+  cuff = [0, 0, 0, 0]
+  private most = 0
   private vx = 0
   private vy = 0
   private hand: { x: number; y: number; toX: number; toY: number } | null = null
@@ -73,6 +114,13 @@ export class Tug {
     if (!found) return false
     if (found !== this.hold) { this.dx = this.dy = this.vx = this.vy = 0 }
     this.hold = found
+    // perto da gola a costura segura: o pano cede menos, e a gola não sai do pescoço
+    const wrist = felt ? felt.cuff : CUFFS[found.x < 1200 ? 0 : 1]
+    const seam = collar(found.x, found.y), end = wrist ? Math.hypot(found.x - wrist.x, found.y - wrist.y) - wrist.r : 1e3
+    const loose = found.into[0] ? 1 : Math.min(1, Math.max(0.3, Math.min(seam, end) / 95)), ramp = (v: number) => Math.min(80, Math.max(24, v))
+    this.tie = found.into[0] ? 0 : ramp(seam)
+    this.cuff = wrist && !found.into[0] ? [wrist.x, wrist.y, wrist.r, ramp(end)] : [0, 0, 0, 0]
+    this.most = found.most * loose * (found.ny < -0.5 ? 0.8 : 1)
     this.hand = { x, y, toX: this.dx, toY: this.dy }
     return true
   }
@@ -81,8 +129,12 @@ export class Tug {
     if (!hand || !hold) return
     const mx = x - hand.x, my = y - hand.y
     // para fora o pano vem; para dentro só encosta no corpo
-    const out = mx * hold.nx + my * hold.ny, along = my * hold.nx - mx * hold.ny
-    const o = out > 0 ? out : out * 0.12, size = Math.hypot(o, along) || 1, reach = hold.most * Math.tanh(size / hold.most) / size
+    const out = mx * hold.nx + my * hold.ny, side = my * hold.nx - mx * hold.ny
+    // na direção da gola ou do punho o pano encosta na costura em vez de dobrar por cima dela
+    const [cx, cy, cr, ct] = this.cuff
+    const slack = (ax: number, ay: number, far: number) => (side * (hold.nx * (ay - hold.y) - hold.ny * (ax - hold.x)) > 0 ? 0.12 + 0.68 * clamp01((far - 20) / 230) : 0.85)
+    const along = side * (hold.into[0] ? 0.85 : Math.min(slack(COLLAR[0], 680, collar(hold.x, hold.y)), ct ? slack(cx, cy, Math.hypot(hold.x - cx, hold.y - cy) - cr) : 1))
+    const o = out > 0 ? out : out * 0.12, size = Math.hypot(o, along) || 1, reach = this.most * Math.tanh(size / this.most) / size
     hand.toX = (o * hold.nx - along * hold.ny) * reach
     hand.toY = (o * hold.ny + along * hold.nx) * reach
   }
@@ -121,10 +173,19 @@ export const TUG = `
 uniform vec4 tug; // de onde a ponta saiu e quanto foi levada
 uniform vec4 tugAt; // para fora da roupa, largura e fundo do pano que vem junto
 uniform vec4 tugIn;
+uniform float tugTie;
+uniform vec4 tugCuff;
 /** Quanto cada ponto do pano acompanha a ponta: 1 nela, 0 onde a roupa já está presa ao corpo. */
 float lead(vec2 q) {
-  vec2 e = vec2(q.y * tugAt.x - q.x * tugAt.y, min(0.0, dot(q, tugAt.xy))) / tugAt.zw;
-  return pow(max(0.0, 1.0 - max(0.0, length(e) - 0.035)), 1.65);
+  float along = q.y * tugAt.x - q.x * tugAt.y, out_ = dot(q, tugAt.xy);
+  vec2 e = vec2(along, min(0.0, out_)) / tugAt.zw;
+  float k = pow(max(0.0, 1.0 - max(0.0, length(e) - 0.035)), 1.65);
+  // o que está adiante da beirada é outra parte da roupa (o peito, ao puxar a manga por dentro) e fica no lugar
+  k *= smoothstep(1.0, 0.0, (out_ - 8.0 - 0.3 * abs(along)) / 16.0);
+  if (tugTie < 0.5 || k < 0.001) return k;
+  vec2 at = q + tug.xy;
+  if (tugCuff.w > 0.5) k *= smoothstep(0.0, 1.0, (length(at - tugCuff.xy) - tugCuff.z) / tugCuff.w);
+  return k * smoothstep(0.0, 1.0, max(abs(at.x - ${COLLAR[0]}.0) - ${COLLAR[1]}.0, at.y - ${COLLAR[2]}.0) / tugTie);
 }
 vec4 pulled(vec4 c, vec2 p) {
   vec2 d = tug.zw, q = p - tug.xy;
@@ -149,13 +210,14 @@ vec4 pulled(vec4 c, vec2 p) {
   }
   float m = smoothstep(0.45, 1.0, l.a) * smoothstep(0.17, 0.30, (l.b - l.r) / max(l.a, 0.02)) * smoothstep(0.58, 0.42, l.r / max(l.b, 0.02));
   if (dot(tugIn, tugIn) > 0.5) m *= clamp(dot(s - tug.xy, tugIn.xy) + 2.0, 0.0, 1.0) * clamp(dot(s - tug.xy, tugIn.zw) + 2.0, 0.0, 1.0);
+  m *= smoothstep(1174.0, 1167.0, s.y); // o teclado tem tecla azul, e ela não é camisa
   if (m < 0.004) return c;
   // pregas: saem da ponta em leque e somem na base
   vec2 back = -d / far, v = q - d, side = vec2(-back.y, back.x);
   float r = length(v), a = atan(dot(v, side), dot(v, back));
   float strain = smoothstep(4.0, 95.0, far);
   float wave = 3.6 * sin(a * 6.0 + 0.7) + 3.0 * sin(a * 9.5 + 2.1) + 1.6 * sin(a * 17.0 + 4.0);
-  float fan = strain * smoothstep(3.0, 26.0, r) * exp(-r / (34.0 + 0.62 * far)) * smoothstep(1.7, 0.7, abs(a));
+  float fan = strain * smoothstep(0.0, 0.22, t) * smoothstep(3.0, 26.0, r) * exp(-r / (34.0 + 0.62 * far)) * smoothstep(1.7, 0.7, abs(a));
   vec2 slope = side * dot(v, back) - back * dot(v, side);
   slope = slope / max(r, 1.0) * wave * fan * 0.15;
   // o pano no ar vira um pouco para os lados: um lado pega luz e o outro não

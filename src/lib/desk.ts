@@ -519,7 +519,7 @@ export async function createDesk(
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
     gl.enableVertexAttribArray(0)
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
-    for (const name of ['view', 'time', 'lids', 'leftHand', 'rightHand', 'layers', 'grain', 'fine', 'fade', 'box', 'cell', 'acting', 'mood', 'gaze', 'sway', 'crown', 'stir', 'slide', 'cup', 'cupTime', 'pot', 'keyBox', 'keyPress', 'flat_', 'arrow', 'curly', 'locks', 'nod', 'crest', 'veiled', 'peeled', 'click', 'tug', 'tugAt', 'tugIn']) uniforms[name] = gl.getUniformLocation(program, name)
+    for (const name of ['view', 'time', 'lids', 'leftHand', 'rightHand', 'layers', 'grain', 'fine', 'fade', 'box', 'cell', 'acting', 'mood', 'gaze', 'sway', 'crown', 'stir', 'slide', 'cup', 'cupTime', 'pot', 'keyBox', 'keyPress', 'flat_', 'arrow', 'curly', 'locks', 'nod', 'crest', 'veiled', 'peeled', 'click', 'tug', 'tugAt', 'tugIn', 'tugTie', 'tugCuff']) uniforms[name] = gl.getUniformLocation(program, name)
     ;['plate', 'board', 'eyes', 'action', 'gate', 'mouth', 'look', 'left', 'right', 'bare', 'sleeves', 'field', 'loose', 'mess'].forEach((name, unit) => {
       textures[unit] = gl.createTexture()!
       gl.uniform1i(gl.getUniformLocation(program, name), unit)
@@ -815,6 +815,9 @@ export async function createDesk(
       const hold = play?.tug.hold, [dx, dy] = play?.tug.shown ?? [0, 0]
       gl.uniform4f(uniforms.tug, hold?.x ?? 0, hold?.y ?? 0, hold ? dx * supple : 0, hold ? dy * supple : 0)
       if (hold) {
+        const { tie, cuff } = play!.tug
+        gl.uniform1f(uniforms.tugTie, tie)
+        gl.uniform4f(uniforms.tugCuff, cuff[0], cuff[1], cuff[2], cuff[3])
         gl.uniform4f(uniforms.tugAt, hold.nx, hold.ny, hold.wide, hold.deep)
         gl.uniform4f(uniforms.tugIn, hold.into[0], hold.into[1], hold.into[2], hold.into[3])
       }
