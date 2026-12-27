@@ -5,6 +5,7 @@
 import zones from '../assets/capa/zonas.json'
 import { Mug, Paper, Shirt } from './fabric'
 import type { Hair } from './hair'
+import { Tug } from './tug'
 
 export type Zone = 'nada' | 'camisa' | 'cabelo' | 'mao-esquerda' | 'mao-direita' | 'olho-direito' | 'olho-esquerdo' | 'caneca' | 'mapa' | 'mouse' | 'teclado' | 'tela' | 'folhas' | 'vaso'
 const NAMES: Zone[] = ['nada', 'camisa', 'cabelo', 'mao-esquerda', 'mao-direita', 'olho-direito', 'olho-esquerdo', 'caneca', 'mapa', 'mouse', 'teclado', 'tela', 'folhas', 'vaso']
@@ -30,6 +31,8 @@ export const SCREEN_MAP = flatten(zones.tela)
 
 export class Play {
   readonly shirt: Shirt
+  /** Ponta da camisa esticada. */
+  readonly tug = new Tug()
   /** Chega depois das outras peças. */
   hair: Hair | null = null
   readonly paper = new Paper()
@@ -69,7 +72,12 @@ export class Play {
     
   }
 
-  zone(x: number, y: number): Zone {
+  /** `size`: folga em volta do dedo; encostar bem na beirada da camisa também pega. */
+  zone(x: number, y: number, size = 0): Zone {
+    const zone = this.under(x, y)
+    return zone === 'nada' && size && Tug.rim(x, y) < size ? 'camisa' : zone
+  }
+  private under(x: number, y: number): Zone {
     const c = Math.floor(x / CELL), r = Math.floor(y / CELL)
     if (c < 0 || r < 0 || c >= this.wide || r * this.wide + c >= this.ids.length) return 'nada'
     return NAMES[this.ids[r * this.wide + c]] ?? 'nada'
@@ -89,7 +97,7 @@ export class Play {
 
   press(zone: Zone, x: number, y: number, tip = 0) {
     this.held = zone
-    if (zone === 'camisa') this.shirt.grab(x, y)
+    if (zone === 'camisa') { if (!this.tug.grab(x, y, tip)) this.shirt.grab(x, y) }
     else if (zone === 'cabelo') { this.hair?.grab(x, y, tip); this.ruffled = this.time }
     else if (zone === 'mapa') this.paper.grab(x, y)
     else if (zone === 'caneca') this.mug.grab(x)
@@ -101,7 +109,7 @@ export class Play {
     else if (zone === 'mouse') this.click = { side: (x - 859) * 57 > (y - 1159) * 41 ? 1 : 2, press: 0, down: true, since: this.time }
   }
   drag(x: number, y: number, dt: number) {
-    if (this.held === 'camisa') this.shirt.move(x, y, dt)
+    if (this.held === 'camisa') { if (this.tug.held) this.tug.move(x, y); else this.shirt.move(x, y, dt) }
     else if (this.held === 'cabelo') { this.hair?.move(x, y); this.ruffled = this.time }
     else if (this.held === 'mapa') this.paper.move(x, y, dt)
     else if (this.held === 'caneca') this.mug.move(x)
@@ -110,6 +118,8 @@ export class Play {
   }
   release() {
     if (this.held === 'cabelo') this.ruffled = this.time
+    const freed = this.tug.release()
+    if (freed) this.shirt.flick(freed.x, freed.y, freed.dx, freed.dy)
     this.shirt.release(); this.hair?.release(); this.paper.release(); this.mug.release(); this.pot.release()
     this.leaf.pull = null
     this.key.down = this.click.down = false
@@ -126,6 +136,7 @@ export class Play {
     this.time = time
     // se ele não puder se pentear, os cachos assentam sozinhos
     if (this.ruffled >= 0 && this.held !== 'cabelo' && time - this.ruffled > 14 && this.hair?.messy) this.hair.comb(dt, 1.5)
+    this.tug.update(dt)
     this.mug.update(dt)
     this.pot.update(dt)
     const { leaf } = this

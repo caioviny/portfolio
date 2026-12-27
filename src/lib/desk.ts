@@ -8,6 +8,7 @@ import { MAP, SHIRT, SLOPE, type Patch } from './fabric'
 import { Play, SCREEN_MAP, type Zone } from './play'
 import { GRID, Hair, HairPass, type Strands } from './hair'
 import { Mouth } from './mouth'
+import { TUG } from './tug'
 import { build, discard, pause, picture, settle, sizeOf, type Picture } from './gpu'
 
 export const ART = { width: 2400, height: 1350, hair: 308, desk: 1066 }
@@ -326,7 +327,7 @@ vec4 still(vec2 p) {
   }
   return c;
 }
-/** Cabelo mexido: só onde os cachos saíram do lugar, a imagem parada dá lugar a eles, por baixo da mão. */
+${TUG}/** Cabelo mexido: só onde os cachos saíram do lugar, a imagem parada dá lugar a eles, por baixo da mão. */
 vec4 tousled(vec4 c, vec2 p, float front) {
   if (curly < 0.5) return c;
   float a = crown.z - crest.z, co = cos(a), si = sin(a);
@@ -374,7 +375,7 @@ vec4 art(vec2 u) {
   }
 
   float front = 0.0;
-  vec4 c = visitor(plant(mug(paper(still(p), p), p), p), p);
+  vec4 c = pulled(visitor(plant(mug(paper(still(p), p), p), p), p), p);
   if (acting > 0.5) {
     vec2 b = (p - box.xy) / box.zw;
     // a beirada da folha fica de fora: ali a leitura pega o quadro vizinho e risca uma linha
@@ -515,7 +516,7 @@ export async function createDesk(
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
     gl.enableVertexAttribArray(0)
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
-    for (const name of ['view', 'time', 'lids', 'leftHand', 'rightHand', 'layers', 'grain', 'fine', 'fade', 'box', 'cell', 'acting', 'mood', 'gaze', 'sway', 'crown', 'stir', 'slide', 'cup', 'cupTime', 'pot', 'keyBox', 'keyPress', 'flat_', 'arrow', 'curly', 'locks', 'nod', 'crest', 'veiled', 'peeled', 'click']) uniforms[name] = gl.getUniformLocation(program, name)
+    for (const name of ['view', 'time', 'lids', 'leftHand', 'rightHand', 'layers', 'grain', 'fine', 'fade', 'box', 'cell', 'acting', 'mood', 'gaze', 'sway', 'crown', 'stir', 'slide', 'cup', 'cupTime', 'pot', 'keyBox', 'keyPress', 'flat_', 'arrow', 'curly', 'locks', 'nod', 'crest', 'veiled', 'peeled', 'click', 'tug', 'tugAt', 'tugIn']) uniforms[name] = gl.getUniformLocation(program, name)
     ;['plate', 'board', 'eyes', 'action', 'gate', 'mouth', 'look', 'left', 'right', 'bare', 'sleeves', 'field', 'loose', 'mess'].forEach((name, unit) => {
       textures[unit] = gl.createTexture()!
       gl.uniform1i(gl.getUniformLocation(program, name), unit)
@@ -770,6 +771,12 @@ export async function createDesk(
       gl.uniform3f(uniforms.crest, still[0], still[1], still[2])
       gl.uniform1f(uniforms.peeled, pieces ? 1 : 0)
       gl.uniform1f(uniforms.veiled, run && staged?.action.comb ? 1 : 0)
+      const hold = play?.tug.hold, [dx, dy] = play?.tug.shown ?? [0, 0]
+      gl.uniform4f(uniforms.tug, hold?.x ?? 0, hold?.y ?? 0, hold ? dx * supple : 0, hold ? dy * supple : 0)
+      if (hold) {
+        gl.uniform4f(uniforms.tugAt, hold.nx, hold.ny, hold.wide, hold.deep)
+        gl.uniform4f(uniforms.tugIn, hold.into[0], hold.into[1], hold.into[2], hold.into[3])
+      }
       if (play) {
         const { paper: { slide }, mug, pot, leaf, key, cursor } = play
         gl.uniform3f(uniforms.slide, slide.x, slide.y, slide.turn)

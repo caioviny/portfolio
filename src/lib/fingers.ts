@@ -5,6 +5,7 @@
 import { SOFT, type Play, type Zone } from './play'
 
 const HOLD = 110 // ms parado para o dedo segurar em vez de rolar
+const RIM = 20 // folga do mouse em volta da camisa, em pixels da arte
 const FINGER = 17 // raio da ponta do dedo, em pixels da tela
 export interface Desk { readonly touch: Play | null; busy(zone: Zone): boolean }
 type Spot = { x: number; y: number }
@@ -15,8 +16,9 @@ export function fingers(section: HTMLElement, spot: (e: { clientX: number; clien
   let last = 0
   let cursor = ''
 
-  const find = (at: Spot): Zone => {
-    const zone = desk.touch?.zone(at.x, at.y) ?? 'nada'
+  /** `size`: folga para pegar a beirada da camisa, em pixels da arte. */
+  const find = (at: Spot, size: number): Zone => {
+    const zone = desk.touch?.zone(at.x, at.y, size) ?? 'nada'
     return desk.busy(zone) ? 'nada' : zone
   }
   const style = (name: string) => { if (cursor !== name) { section.style.cursor = cursor = name; section.classList.toggle('is-touching', !!name) } }
@@ -36,7 +38,7 @@ export function fingers(section: HTMLElement, spot: (e: { clientX: number; clien
 
   const down = (e: PointerEvent) => {
     if (!e.isPrimary || e.button !== 0 || (e.target as Element).closest('button, a')) return
-    const at = spot(e), zone = find(at)
+    const at = spot(e), zone = find(at, e.pointerType === 'mouse' ? RIM : spot({ clientX: e.clientX + FINGER, clientY: e.clientY }).x - at.x)
     if (zone === 'nada') return
     section.classList.add('is-touching')
     if (e.pointerType === 'mouse') {
@@ -58,7 +60,7 @@ export function fingers(section: HTMLElement, spot: (e: { clientX: number; clien
       last = now
       touched('nada', e)
     } else if (e.pointerType === 'mouse') {
-      const blocked = (e.target as Element).closest('button, a'), zone = blocked ? 'nada' : find(at)
+      const blocked = (e.target as Element).closest('button, a'), zone = blocked ? 'nada' : find(at, RIM)
       style(zone === 'nada' ? '' : zone === 'tela' ? 'none' : SOFT.includes(zone) ? 'grab' : 'pointer')
     }
     if (touch) touch.cursor = (active === null || touch.holding === 'tela') && (e.pointerType === 'mouse' || active === e.pointerId) && touch.zone(at.x, at.y) === 'tela' ? at : null

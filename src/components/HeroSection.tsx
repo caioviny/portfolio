@@ -28,7 +28,7 @@ const action = (name: string, play: Action['play'], box: number[], cols: number,
 const WAVE: Action = { ...action('aceno', PLAY.wave, [608, 188, 772, 1080], 4, 4), alive: true, tilt: 0.03, grin: 'smile' }
 /** Mão no mouse: só o braço, para o rosto continuar vivo. */
 const MOUSE = action('rato', PLAY.mouse, [700, 600, 500, 668], 8, 4)
-const THUMB: Action = { ...action('joia', PLAY.thumb, [1040, 268, 600, 1000], 5, 3), alive: true, tilt: -0.03, grin: 'smile' }
+const THUMB: Action = { ...action('joia', PLAY.thumb, [1040, 268, 660, 1000], 5, 3), alive: true, tilt: -0.03, grin: 'smile' }
 /** Ajeita o cabelo com a mão: por onde os dedos passam em cada quadro, os cachos voltam ao lugar. */
 const GROOM: Action = {
   ...action('cabelo', PLAY.groom, [700, 188, 680, 1080], 5, 4), alive: true, tilt: -0.02, grin: 'side',

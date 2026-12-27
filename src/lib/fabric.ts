@@ -110,6 +110,22 @@ export class Shirt extends Mesh {
 
   release() { super.release(); this.loose = 0 }
 
+  /** A ponta esticada voltou de uma vez: o pano em volta treme e assenta. */
+  flick(x: number, y: number, dx: number, dy: number) {
+    const { at, n, free, du, dv, dw } = this, size = Math.hypot(dx, dy)
+    if (size < 14) return
+    for (let k = 0; k < n; k++) {
+      if (free[k] < 0.01) continue
+      const c = k % at.cols, r = (k - c) / at.cols, px = at.x + c * at.step - x, py = at.y + r * at.step - y
+      const near = Math.exp(-(px * px + py * py) / 9000), along = (px * dx + py * dy) / size
+      du[k] -= dx * near * 2.4; dv[k] -= dy * near * 2.4
+      dw[k] += Math.sin(along * 0.11) * size * near * 1.5
+    }
+    this.awake = true
+    this.still = 0
+    this.loose = 0
+  }
+
   protected step(dt: number) {
     const { u, v, w, du, dv, dw, au, av, aw, free, hand, grain, n } = this, { x, y, step, cols } = this.at
     this.loose = hand ? 0 : this.loose + dt
