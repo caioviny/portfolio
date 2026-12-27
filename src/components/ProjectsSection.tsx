@@ -7,6 +7,7 @@ import { ArrowDown, ChevronLeft, ChevronRight, Maximize2, Minimize2, Play } from
 import { projects } from '../data/projects'
 import ProjectScreen from './ProjectScreen'
 import Lightbox from './Lightbox'
+import Features from './Features'
 import { documentTop, followPage, leap } from '../lib/leap'
 import { setTone } from '../lib/tone'
 import { Relief } from '../lib/relief'
@@ -31,12 +32,12 @@ function settle(p: number) {
 /** Tamanhos do palco, calculados a partir da área disponível. */
 function measure(w: number, h: number) {
   const stacked = w < 900 && h > w * 0.8 // celular em pé: tela em cima, texto embaixo
-  const scrolls = w < 900 || h < 600 // detalhes não cabem inteiros: rolam por dentro
+  const scrolls = w < 900 || h < 600 || (w < 1100 && h < 670) // detalhes não cabem inteiros: rolam por dentro
   const content = Math.min(w - (w < 900 ? 40 : 64), Math.max(1200, Math.min(1500, w * 0.76)))
   const left = (w - content) / 2
   const openW = scrolls
     ? Math.min(content, (h * 0.34) / RATIO)
-    : Math.max(320, Math.min(content * 0.47, (h - 372) / RATIO))
+    : Math.max(320, Math.min(content * 0.47, (h - 414) / RATIO))
   const restW = stacked ? Math.min(content * 0.9, (h * 0.34) / RATIO) : Math.min(content * 0.53, (h * 0.52) / RATIO)
   return {
     stacked, scrolls, left, content,
@@ -452,7 +453,7 @@ export default function ProjectsSection() {
                     </motion.div>
                     <motion.div className="p3-features" variants={fromFloor}>
                       <h4>Funcionalidades</h4>
-                      <ul>{project.features.map(f => <li key={f}>{f}</li>)}</ul>
+                      <Features id={project.id} />
                     </motion.div>
                   </div>
                 </div>

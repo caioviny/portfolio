@@ -62,7 +62,6 @@ export interface Project {
   details: string
   technologies: string[]
   images: string[]
-  features: string[]
   /** Legenda de cada imagem, na mesma ordem de images */
   captions?: string[]
   /** Vídeo de demonstração exibido abaixo da galeria */
@@ -103,14 +102,6 @@ export const projects: Project[] = [
       'Relatório em PDF gerado pelo SeePlace',
     ],
     video: video_seeplace,
-    features: [
-      'Leitura de projetos QGIS (.qgs/.qgz) e de dados GeoPackage locais, sem servidor e sem login',
-      'Mapa 2D com mapas base e modo 3D com relevo real (modelo de terreno de 30 m embutido)',
-      'Pesquisa por localidade, bairro, quadra, lote e matrícula, com tabela de atributos e filtros',
-      'Rotas pelas vias, medição de distância e área e perfil de declividade de redes',
-      'Exportação em PNG, PDF, CSV, GeoJSON e KML e relatórios de conclusão em PDF',
-      'Funciona offline e é distribuído como .exe que roda sem permissão de administrador',
-    ],
   },
   {
     id: 'rankea',
@@ -127,14 +118,6 @@ export const projects: Project[] = [
       'Tier list, jogos e comunidade',
     ],
     video: video_rankea,
-    features: [
-      'Listas de qualquer assunto, com foto, notas e campos personalizados',
-      'Visualização em grade ou em tier list, com arrastar e soltar',
-      'Modo duelo, que monta o ranking comparando dois itens por vez',
-      'Compartilhamento com amigos por código, com atualização em tempo real',
-      'Comunidade para publicar listas, curtir e comentar',
-      'Funciona offline, com backup e temas claro e escuro',
-    ],
   },
   {
     id: 'jwear',
@@ -151,13 +134,6 @@ export const projects: Project[] = [
       Session3_jwear,
       Session4_jwear,
       Session5_jwear,
-    ],
-    features: [
-      'Catálogo interativo com filtros de busca rápidos para produtos',
-      'Sistema dinâmico de carrinho de compras com atualização sem recarregar a página',
-      'Interface totalmente responsiva e otimizada para compras pelo celular',
-      'Estruturação em PHP para o gerenciamento seguro de dados da loja',
-      'Design minimalista focado em reter a atenção do usuário e facilitar a venda',
     ],
   },
   {
@@ -180,14 +156,6 @@ export const projects: Project[] = [
       Session8_neo,
       Session9_neo,
     ],
-    features: [
-      'Painel de controle com atualização e resumo financeiro em tempo real',
-      'Gráficos dinâmicos e interativos para análise visual de receitas e despesas',
-      'Sistema inteligente para separação e categorização de movimentações',
-      'Geração de relatórios de desempenho mensais e anuais detalhados',
-      'Algoritmo preditivo em Python para estimar gastos baseados no histórico',
-      'Ferramenta para exportação rápida de relatórios nos formatos PDF e CSV',
-    ],
   },
   {
     id: 'dstopbi',
@@ -200,13 +168,6 @@ export const projects: Project[] = [
     technologies: ['Power BI', 'SharePoint'],
     images: [
       imgDstopBi,
-    ],
-    features: [
-      'Painel visual integrado para controle e gestão de ordens de serviço',
-      'Transformação de dados brutos do app DSTOP em indicadores gráficos',
-      'Acompanhamento em tempo real do status e evolução das demandas',
-      'Estruturação e organização da base de dados utilizando o SharePoint',
-      'Criação de métricas personalizadas para o setor de pitometria',
     ],
   },
   {
@@ -230,11 +191,6 @@ export const projects: Project[] = [
       'Registros fotográficos do serviço',
     ],
     screenRatio: 480 / 998,
-    features: [
-      'Gestão de chamados com fluxos de aprovação',
-      'SLA automatizado e alertas de prazo',
-      'Categorização e priorização automática',
-    ],
     isMobile: true,
   },
 
@@ -258,14 +214,6 @@ export const projects: Project[] = [
       Session8_stoke,
       Session9_stoke,
     ],
-    features: [
-      'Controle de entrada e saída de materiais',
-      'Inventário em tempo real com QR Code',
-      'Alertas automáticos de estoque mínimo',
-      'Relatórios de movimentação',
-      'Integração com sistema financeiro',
-      'Interface mobile-first para uso em campo',
-    ],
     isMobile: true,
   },
   {
@@ -286,12 +234,6 @@ export const projects: Project[] = [
       Session6_tratagua,
       Session7_tratagua,
     ],
-    features: [
-      'Controle digital e em tempo real do estoque de produtos químicos',
-      'Rastreamento completo do ciclo de uso dos insumos nas estações',
-      'Alertas automáticos via e-mail sobre prazos de vencimento e níveis baixos de estoque',
-      'Histórico detalhado de movimentações',
-    ],
     isMobile: true,
   },
 
@@ -308,13 +250,6 @@ export const projects: Project[] = [
       'https://images.unsplash.com/photo-1515879218367-8466d910aaa4?w=800&q=80',
       'https://images.unsplash.com/photo-1542903660-eedba2cda473?w=800&q=80',
       'https://images.unsplash.com/photo-1461749280684-dccba630e2f6?w=800&q=80',
-    ],
-    features: [
-      'Criação de múltiplos plugins dedicados para rotinas do setor comercial',
-      'Desenvolvimento de interfaces visuais personalizadas e fáceis de usar com PyQt5',
-      'Automatização de análises de mapas e processamento de dados geográficos em lote',
-      'Conexão direta dos plugins com bancos de dados PostgreSQL/PostGIS',
-      'Criação de scripts automáticos para conferência e validação de dados no mapa',
     ],
   },
 ]
