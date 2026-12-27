@@ -316,7 +316,7 @@ export default function HeroSection() {
       </div>
 
       <div ref={aboutRef} className="hero-text hero-about">
-        <h2>Gosto de transformar problema em solução prática</h2>
+        <h2>Gosto de resolver problemas de um jeito simples</h2>
         <p>Se a rotina de alguém ficou mais simples, o trabalho valeu.</p>
       </div>
     </section>
