@@ -3,7 +3,7 @@ import { AnimatePresence, motion, useMotionValueEvent, useScroll } from 'framer-
 import { CornerDownLeft, Menu, X } from 'lucide-react'
 import { leapTo } from '../lib/leap'
 import { useTone } from '../lib/tone'
-import logoTavares from '../assets/logo_tavares.png'
+import logoTavares from '../assets/logo_tavares.webp'
 import './navbar.css'
 
 const HOME = 'inicio'
