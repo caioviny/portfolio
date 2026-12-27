@@ -45,5 +45,6 @@
   .hero-name i, .hero-desk { transition: none; }
 }
 
-/* No celular, segurar o dedo na capa mexe nele em vez de selecionar texto. */
-@media (pointer: coarse) { .hero { -webkit-user-select: none; user-select: none; } }
+/* Arrastar na capa mexe nele em vez de selecionar texto; com o mouse, os textos continuam selecionáveis. */
+.hero { -webkit-user-select: none; user-select: none; }
+@media (pointer: fine) { .hero-text { -webkit-user-select: text; user-select: text; } }

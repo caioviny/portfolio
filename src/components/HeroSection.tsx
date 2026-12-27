@@ -108,7 +108,7 @@ export default function HeroSection() {
       view.over = rich && 1 / (scale * dpr) >= 0.85 && w * dpr * 2 <= 4600 ? 2 : 1
       canvas.width = Math.round(w * dpr) * view.over
       canvas.height = Math.round(h * dpr) * view.over
-      poster.style.cssText = `left:${(w - ART.width * scale) / 2}px;top:${top}px;width:${ART.width * scale}px`
+      Object.assign(poster.style, { left: `${(w - ART.width * scale) / 2}px`, top: `${top}px`, width: `${ART.width * scale}px` })
       view.width = w / (ART.width * scale)
       view.height = h / (ART.height * scale)
       view.x = 0.5 - view.width / 2
