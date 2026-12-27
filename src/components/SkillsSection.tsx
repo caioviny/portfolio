@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react'
 import { useReducedMotion } from 'framer-motion'
 import { skillGroups } from '../data/skills'
-import { createBlocks } from '../lib/blocks'
+import { createBlocks, type Blocks } from '../lib/blocks'
+import { quiet } from '../lib/gpu'
 import './skills.css'
 
 /** Habilidades: cartões 3D por área, sobre um relevo de blocos que ondula e anda com a rolagem. */
@@ -14,7 +15,9 @@ export default function SkillsSection() {
   useEffect(() => {
     const section = sectionRef.current!, canvas = canvasRef.current!, grid = gridRef.current!
     const cards = [...grid.children] as HTMLElement[]
-    const blocks = createBlocks(canvas, { low: [0.03, 0.2, 0.62], high: [0.36, 0.64, 1], sky: [0.05, 0.13, 0.36] })
+    let blocks: Blocks | null = null, made = false, gone = false
+    const make = () => { if (!made && !gone) { made = true; blocks = createBlocks(canvas, { low: [0.03, 0.2, 0.62], high: [0.36, 0.64, 1], sky: [0.05, 0.13, 0.36] }) } }
+    quiet().then(make)
     let columns = 1, boxes: { top: number; h: number }[] = []
     let frame = 0, aimX = 0, aimY = 0, x = 0, y = 0
 
@@ -39,9 +42,9 @@ export default function SkillsSection() {
     }
     const draw = (ms: number) => {
       const t = ms / 1000
-      blocks?.draw(calm ? 4 : t, calm ? 0 : section.getBoundingClientRect().top * 0.008, x)
+      const drawn = blocks?.draw(calm ? 4 : t, calm ? 0 : section.getBoundingClientRect().top * 0.008, x)
       pose(t)
-      if (!calm) frame = requestAnimationFrame(draw)
+      if (!calm || drawn === false) frame = requestAnimationFrame(draw)
     }
     const onMove = (e: PointerEvent) => {
       if (e.pointerType !== 'mouse') return
@@ -51,12 +54,13 @@ export default function SkillsSection() {
     // Só anima com a seção na tela.
     const visible = new IntersectionObserver(([entry]) => {
       cancelAnimationFrame(frame)
-      if (entry.isIntersecting) frame = requestAnimationFrame(draw)
+      if (entry.isIntersecting) { make(); frame = requestAnimationFrame(draw) }
     })
     visible.observe(section)
     resize.observe(grid)
     section.addEventListener('pointermove', onMove)
     return () => {
+      gone = true
       cancelAnimationFrame(frame)
       visible.disconnect()
       resize.disconnect()

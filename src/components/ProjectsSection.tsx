@@ -10,6 +10,7 @@ import Lightbox from './Lightbox'
 import { documentTop, followPage, leap } from '../lib/leap'
 import { setTone } from '../lib/tone'
 import { Relief } from '../lib/relief'
+import { quiet } from '../lib/gpu'
 import './projects.css'
 
 const LAST = projects.length - 1
@@ -276,8 +277,9 @@ export default function ProjectsSection() {
   useEffect(() => { accent.current = project.accent }, [project.accent])
   useEffect(() => {
     const canvas = groundRef.current!
-    const relief = Relief.create(canvas)
-    if (!relief) return
+    let relief: Relief | null = null, made = false, gone = false
+    const make = () => { if (!made && !gone) { made = true; relief = Relief.create(canvas) } }
+    quiet().then(make)
     let frame = 0, last = performance.now(), time = 12, dpr = 1, density = 0, visible = false
     const fit = () => {
       density = window.devicePixelRatio || 1
@@ -290,7 +292,7 @@ export default function ProjectsSection() {
       last = now
       if (density !== (window.devicePixelRatio || 1)) fit()
       if (!reduceMotion) time += dt
-      relief.draw({ time, dt: reduceMotion ? 1 : dt, accent: accent.current, shift: position.get(), sway: pointerX.get(), open: openAmount.get(), dpr })
+      relief?.draw({ time, dt: reduceMotion ? 1 : dt, accent: accent.current, shift: position.get(), sway: pointerX.get(), open: openAmount.get(), dpr })
       if (visible) frame = requestAnimationFrame(paint)
     }
     const resize = new ResizeObserver(fit)
@@ -299,10 +301,10 @@ export default function ProjectsSection() {
     const seen = new IntersectionObserver(([entry]) => {
       visible = entry.isIntersecting
       cancelAnimationFrame(frame)
-      if (visible) { last = performance.now(); frame = requestAnimationFrame(paint) }
+      if (visible) { make(); last = performance.now(); frame = requestAnimationFrame(paint) }
     })
     seen.observe(canvas)
-    return () => { visible = false; cancelAnimationFrame(frame); resize.disconnect(); seen.disconnect(); relief.dispose() }
+    return () => { gone = true; visible = false; cancelAnimationFrame(frame); resize.disconnect(); seen.disconnect(); relief?.dispose() }
   }, [reduceMotion, position, openAmount, pointerX])
 
   const caption = slide < slides.length ? project.captions?.[slide] : 'Demonstração em vídeo'

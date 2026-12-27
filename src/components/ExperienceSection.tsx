@@ -5,6 +5,7 @@ import { milestones } from '../data/experiences'
 import { Ground, type Rgb } from '../lib/ground'
 import { Path } from '../lib/path'
 import { Alive } from '../lib/alive'
+import { quiet } from '../lib/gpu'
 import { Sheets, type Sheet } from '../lib/sheets'
 import { documentTop, glide } from '../lib/leap'
 import { LEG, RAMP, STRIDE, Walker } from '../lib/walk'
@@ -142,6 +143,9 @@ export default function ExperienceSection() {
     stage.addEventListener('pointermove', hover)
     stage.addEventListener('pointerleave', unhover)
     const alive = new Alive(runner)
+    let gone = false, awake = false
+    /** Folhas e desenho desta seção só começam a carregar depois da capa, ou na hora se a pessoa já desceu. */
+    const wake = () => { if (!awake && !gone) { awake = true; alive.warm(); near.observe(track) } }
     /** Tamanho da tela dele, em pontos. */
     let W = 0, H = 0
     /** Rascunhos do quadro atual, no tamanho original: a pose parada e o passo. */
@@ -524,14 +528,15 @@ export default function ExperienceSection() {
     resize.observe(stage)
     // longe daqui, só as poses paradas ficam na memória
     const near = new IntersectionObserver(([e]) => arrange(e.isIntersecting ? walker.goal : -1), { rootMargin: '150% 0px' })
-    near.observe(track)
+    quiet().then(wake)
     const seen = new IntersectionObserver(([e]) => {
       const was = visible
       visible = e.isIntersecting
+      if (visible) wake()
       if (visible && !was) { fresh = true; last = performance.now(); frame = requestAnimationFrame(render) }
     }, { rootMargin: '-2px 0px' })
     seen.observe(track)
-    return () => { stage.removeEventListener('pointermove', hover); stage.removeEventListener('pointerleave', unhover); track.removeEventListener('saindo', leaving); window.removeEventListener('touchstart', down); window.removeEventListener('touchmove', drift); window.removeEventListener('touchend', up); window.removeEventListener('touchcancel', up); sheets.dispose(); cancelAnimationFrame(frame); visible = false; alive.dispose(); resize.disconnect(); near.disconnect(); seen.disconnect() }
+    return () => { gone = true; stage.removeEventListener('pointermove', hover); stage.removeEventListener('pointerleave', unhover); track.removeEventListener('saindo', leaving); window.removeEventListener('touchstart', down); window.removeEventListener('touchmove', drift); window.removeEventListener('touchend', up); window.removeEventListener('touchcancel', up); sheets.dispose(); cancelAnimationFrame(frame); visible = false; alive.dispose(); resize.disconnect(); near.disconnect(); seen.disconnect() }
   }, [reduceMotion])
 
   /* Arrastar o cenário para o lado também faz andar uma fase. */

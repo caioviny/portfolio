@@ -4,6 +4,7 @@ import InteractiveField from './InteractiveField'
 import { ART, PLAY, createDesk, type Action } from '../lib/desk'
 import { fingers } from '../lib/fingers'
 import { leapTo } from '../lib/leap'
+import { coverReady } from '../lib/gpu'
 import plate from '../assets/capa/mesa.webp'
 import board from '../assets/capa/teclado.webp'
 import left from '../assets/capa/mao-esquerda.webp'
@@ -61,6 +62,7 @@ const RESUME = `${import.meta.env.BASE_URL}curriculo-caio-tavares.pdf`
 export default function HeroSection() {
   const sectionRef = useRef<HTMLElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const posterRef = useRef<HTMLImageElement>(null)
   const nameRef = useRef<HTMLHeadingElement>(null)
   const introRef = useRef<HTMLDivElement>(null)
   const aboutRef = useRef<HTMLDivElement>(null)
@@ -68,17 +70,21 @@ export default function HeroSection() {
   const press = useRef<(button: HTMLElement, act: () => void) => void>((_, act) => act())
 
   useEffect(() => {
-    const section = sectionRef.current!, canvas = canvasRef.current!, name = nameRef.current!
+    const section = sectionRef.current!, canvas = canvasRef.current!, poster = posterRef.current!, name = nameRef.current!
     const intro = introRef.current!, about = aboutRef.current!
     const veils = section.querySelectorAll<HTMLElement>('.hero-veil')
     const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    const view = { x: 0, y: 0, width: 1, height: 1 }
+    const view = { x: 0, y: 0, width: 1, height: 1, over: 1 }
     const pointer = { x: 0, y: 0, sx: 0, sy: 0, px: 0, py: 0, moved: -1e9 }
     let desk: Awaited<ReturnType<typeof createDesk>> | null = null
     let frame = 0
     let visible = true
     let gone = false
     let density = 1
+    /** Desenha com o dobro de pontos por lado quando a arte aparece reduzida; se a placa não acompanhar, volta ao simples. */
+    let rich = true
+    /** O relógio dele começa quando ele aparece: o primeiro quadro é igual à imagem parada. */
+    let born = 0
     let letGo = () => {}
 
     const layout = () => {
@@ -99,8 +105,10 @@ export default function HeroSection() {
       density = window.devicePixelRatio || 1
       const dpr = Math.min(w < 900 ? 3 : 2, density)
 
-      canvas.width = Math.round(w * dpr)
-      canvas.height = Math.round(h * dpr)
+      view.over = rich && 1 / (scale * dpr) >= 0.85 && w * dpr * 2 <= 4600 ? 2 : 1
+      canvas.width = Math.round(w * dpr) * view.over
+      canvas.height = Math.round(h * dpr) * view.over
+      poster.style.cssText = `left:${(w - ART.width * scale) / 2}px;top:${top}px;width:${ART.width * scale}px`
       view.width = w / (ART.width * scale)
       view.height = h / (ART.height * scale)
       view.x = 0.5 - view.width / 2
@@ -126,7 +134,7 @@ export default function HeroSection() {
       for (const [text, veil] of [[intro, veils[0]], [about, veils[1]]] as const) {
         veil.style.cssText = `left:${text.offsetLeft - 30}px;top:${text.offsetTop - 22}px;width:${text.offsetWidth + 60}px;height:${text.offsetHeight + 44}px`
       }
-      if (calm) draw(0)
+      if (calm) draw(born)
     }
 
     /** O pedaço da arte que está na tela agora, com o leve deslocamento do cursor. */
@@ -143,7 +151,7 @@ export default function HeroSection() {
       // Enquanto o cursor se mexe, ele acompanha com os olhos.
       const watching = now - pointer.moved < 1600
       const watch = watching ? spot({ clientX: pointer.px, clientY: pointer.py }) : null
-      desk?.render(seenView(), now / 1000, section.classList.contains('is-tall'), watch)
+      desk?.render(seenView(), (now - born) / 1000, section.classList.contains('is-tall'), watch)
     }
     /** O alcance em que o dedo cai dentro do botão, se houver. */
     const reachFor = (button: HTMLElement) => {
@@ -155,7 +163,19 @@ export default function HeroSection() {
       if (Math.abs(y - TIP_Y) > 48) return undefined
       return REACH.find(({ tip }) => tip > x(box.left + 16) && tip < x(box.right - 14))?.action
     }
+    let before = 0, slow = 0, counted = 0
+    /** Placa de vídeo fraca: se a média passar de 30 ms por quadro, desenha com menos pontos. */
+    const watchPace = (now: number) => {
+      const gap = now - before
+      before = now
+      if (view.over < 2 || now - born < 2500 || gap > 250) return
+      slow += gap
+      if (++counted < 90) return
+      if (slow / counted > 30) { rich = false; layout() }
+      slow = counted = 0
+    }
     const loop = (now: number) => {
+      watchPace(now)
       // o Safari às vezes monta a página com densidade 1 e só depois informa a da tela
       if (density !== (window.devicePixelRatio || 1)) layout()
       draw(now)
@@ -174,6 +194,10 @@ export default function HeroSection() {
       pointer.py = e.clientY
       pointer.moved = performance.now()
     }
+
+    const show = () => poster.parentElement!.classList.add('is-ready')
+    if (poster.complete) show()
+    else poster.addEventListener('load', show, { once: true })
 
     const resize = new ResizeObserver(layout)
     resize.observe(section)
@@ -197,9 +221,14 @@ export default function HeroSection() {
 
     createDesk(canvas, { plate, board, left, right, bare, sleeves, eyes, mouth, look, zones, loose, curls, strands: () => import('../assets/capa/cachos.json').then(m => m.default), groom: GROOM.sheet ? GROOM : undefined, head: heads.parado }, () => gone).then(stage => {
       if (gone || !stage) return
+      coverReady()
+      if (!stage.live) return
       desk = stage
-      draw(0)
+      born = performance.now()
+      draw(born)
       canvas.classList.add('is-ready')
+      show()
+      setTimeout(() => { poster.style.visibility = 'hidden' }, 450)
       play()
       const saving = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData
       if (!calm) letGo = fingers(section, spot, stage, (zone, at) => {
@@ -266,7 +295,11 @@ export default function HeroSection() {
         ))}
       </h1>
 
-      <canvas ref={canvasRef} className="hero-desk" role="img" aria-label="Caio digitando na mesa de trabalho, com notebook, caneca, um mapa e a tela do SeePlace" />
+      <div className="hero-desk" role="img" aria-label="Caio digitando na mesa de trabalho, com notebook, caneca, um mapa e a tela do SeePlace">
+        {/* Ele já aparece com a página; a versão viva entra por cima, igual, quando a placa de vídeo termina de se preparar. */}
+        <img ref={posterRef} src={plate} alt="" decoding="async" fetchPriority="high" draggable={false} />
+        <canvas ref={canvasRef} />
+      </div>
 
       <div ref={introRef} className="hero-text">
         <h2>Desenvolvedor de Sistemas</h2>

@@ -1,4 +1,6 @@
 /** Campo de blocos 3D que ondula como um relevo vivo. WebGL puro: um lote só de geometria, tudo se move no shader. */
+import { build, built } from './gpu'
+
 const VERTEX = `
 attribute vec3 corner;  // canto do bloco: x e z de -0.5 a 0.5, y 0 (pé) ou 1 (topo)
 attribute vec3 normal;
@@ -71,45 +73,48 @@ function camera(aspect: number, sway: number) {
   ])
 }
 
-export interface Blocks { draw(time: number, drift: number, sway: number): void; dispose(): void }
+export interface Blocks { /** Falso enquanto a placa ainda está montando o desenho. */ draw(time: number, drift: number, sway: number): boolean; dispose(): void }
 
 export function createBlocks(canvas: HTMLCanvasElement, colors: { low: Color; high: Color; sky: Color }): Blocks | null {
   const gl = canvas.getContext('webgl', { alpha: false, antialias: true, powerPreference: 'low-power' })
   if (!gl) return null
-  const program = gl.createProgram()!
-  for (const [kind, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]] as const) {
-    const shader = gl.createShader(kind)!
-    gl.shaderSource(shader, source)
-    gl.compileShader(shader)
-    gl.attachShader(program, shader)
+  const program = build(gl, VERTEX, FRAGMENT)
+  let length = 0, buffer: WebGLBuffer | null = null, view: WebGLUniformLocation | null = null, clock: WebGLUniformLocation | null = null, slide: WebGLUniformLocation | null = null
+  /** Segunda parte, quando a placa já montou o desenho. */
+  const finish = () => {
+    gl.useProgram(program)
+    const data = geometry()
+    length = data.length / 8
+    buffer = gl.createBuffer()
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW)
+    ;([['corner', 3, 0], ['normal', 3, 12], ['cell', 2, 24]] as const).forEach(([name, size, offset]) => {
+      const at = gl.getAttribLocation(program, name)
+      gl.enableVertexAttribArray(at)
+      gl.vertexAttribPointer(at, size, gl.FLOAT, false, 32, offset)
+    })
+    const at = (name: string) => gl.getUniformLocation(program, name)
+    view = at('view'); clock = at('time'); slide = at('drift')
+    gl.uniform3fv(at('low'), colors.low); gl.uniform3fv(at('high'), colors.high); gl.uniform3fv(at('sky'), colors.sky)
+    gl.enable(gl.DEPTH_TEST)
+    gl.clearColor(...colors.sky, 1)
   }
-  gl.linkProgram(program)
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null
-  gl.useProgram(program)
-  const data = geometry(), buffer = gl.createBuffer()
-  gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
-  gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW)
-  ;([['corner', 3, 0], ['normal', 3, 12], ['cell', 2, 24]] as const).forEach(([name, size, offset]) => {
-    const at = gl.getAttribLocation(program, name)
-    gl.enableVertexAttribArray(at)
-    gl.vertexAttribPointer(at, size, gl.FLOAT, false, 32, offset)
-  })
-  const at = (name: string) => gl.getUniformLocation(program, name)
-  const view = at('view'), clock = at('time'), slide = at('drift')
-  gl.uniform3fv(at('low'), colors.low); gl.uniform3fv(at('high'), colors.high); gl.uniform3fv(at('sky'), colors.sky)
-  gl.enable(gl.DEPTH_TEST)
-  gl.clearColor(...colors.sky, 1)
   return {
     draw(time, drift, sway) {
+      if (!length) {
+        if (!built(gl, program)) return false
+        finish()
+      }
       const ratio = Math.min(window.devicePixelRatio || 1, 2), w = Math.round(canvas.clientWidth * ratio), h = Math.round(canvas.clientHeight * ratio)
-      if (!w || !h) return
+      if (!w || !h) return true
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h }
       gl.viewport(0, 0, w, h)
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
       gl.uniformMatrix4fv(view, false, camera(w / h, sway))
       gl.uniform1f(clock, time)
       gl.uniform1f(slide, drift)
-      gl.drawArrays(gl.TRIANGLES, 0, data.length / 8)
+      gl.drawArrays(gl.TRIANGLES, 0, length)
+      return true
     },
     dispose() { gl.deleteBuffer(buffer); gl.deleteProgram(program) },
   }

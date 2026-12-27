@@ -5,6 +5,8 @@
  * Parado, ele respira, balança de leve, mexe a cabeça e o cabelo: em vez de trocar de quadro, entorta uma única imagem
  * nítida, em frações de pixel.
  */
+import { build, built } from './gpu'
+
 type Rgb = readonly number[]
 /** Onde o quadro cai na tela, em pontos. */
 export interface Place { x: number; y: number; w: number; h: number }
@@ -109,6 +111,7 @@ class Glass implements Surface {
   private gl: WebGLRenderingContext
   private body!: WebGLProgram
   private halo!: WebGLProgram
+  private names: [WebGLProgram, string[]][] = []
   private at = new Map<WebGLProgram, Record<string, WebGLUniformLocation | null>>()
   private slots: { texture: WebGLTexture | null; key: string; width: number; height: number }[] = []
   private lostAt = 0
@@ -126,35 +129,38 @@ class Glass implements Surface {
     const gl = canvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false })
     if (!gl) return null
     const glass = new Glass(canvas, gl)
-    return glass.setup() ? glass : null
+    glass.setup()
+    return glass
   }
 
   private lost = (e: Event) => { e.preventDefault(); this.lostAt = performance.now() }
-  private back = () => { if (this.setup()) this.lostAt = 0 }
+  private back = () => { this.setup(); this.lostAt = 0 }
   /** A placa de vídeo sumiu e não voltou. */
   get gone() { return this.lostAt > 0 && performance.now() - this.lostAt > 1500 }
 
   private program(code: string, names: string[]) {
     const { gl } = this
-    const program = gl.createProgram()!
-    for (const [type, text] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, code]] as const) {
-      const shader = gl.createShader(type)!
-      gl.shaderSource(shader, text)
-      gl.compileShader(shader)
-      gl.attachShader(program, shader)
-    }
-    gl.bindAttribLocation(program, 0, 'a')
-    gl.linkProgram(program)
-    this.at.set(program, Object.fromEntries(names.map(name => [name, gl.getUniformLocation(program, name)])))
+    const program = build(gl, VERTEX, code, ['a'])
+    this.names.push([program, names])
     return program
   }
 
   private setup() {
-    const { gl } = this
     this.at.clear()
+    this.names = []
+    this.state = 'montando'
     this.body = this.program(FRAGMENT, ['size', 'grain', 'at', 'ground', 'metres', 'tall', 'time', 'amount', 'mirror', 'crown'])
     this.halo = this.program(RING, ['size', 'middle', 'radius', 'side', 'force', 'ink'])
-    if (!gl.getProgramParameter(this.body, gl.LINK_STATUS) || !gl.getProgramParameter(this.halo, gl.LINK_STATUS)) return false
+  }
+
+  private state: 'montando' | 'pronto' | 'falhou' = 'montando'
+  /** Segunda parte, quando a placa já montou os desenhos; só depois ele pode aparecer. */
+  check() {
+    if (this.state !== 'montando' || !built(this.gl, this.body) || !built(this.gl, this.halo)) return this.state
+    const { gl } = this
+    if (gl.isContextLost()) return this.state
+    if (!gl.getProgramParameter(this.body, gl.LINK_STATUS) || !gl.getProgramParameter(this.halo, gl.LINK_STATUS)) return this.state = 'falhou'
+    for (const [program, names] of this.names) this.at.set(program, Object.fromEntries(names.map(name => [name, gl.getUniformLocation(program, name)])))
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
     gl.enableVertexAttribArray(0)
@@ -169,7 +175,7 @@ class Glass implements Surface {
       for (const f of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, f, gl.LINEAR)
       return { texture, key: '', width: 0, height: 0 }
     })
-    return true
+    return this.state = 'pronto'
   }
 
   begin(width: number, height: number) {
@@ -288,15 +294,24 @@ class Paper implements Surface {
 
 export class Alive implements Surface {
   private host: HTMLElement
-  private on: Glass | Paper
+  private on: Glass | Paper | null = null
+  private resting = true
 
-  constructor(host: HTMLElement) { this.host = host; this.on = Glass.on(host) ?? new Paper(host) }
+  constructor(host: HTMLElement) { this.host = host }
+  /** Começa a se preparar antes de aparecer. */
+  warm() { this.on ??= Glass.on(this.host) ?? new Paper(this.host) }
   begin(width: number, height: number) {
-    if (this.on instanceof Glass && this.on.gone) { this.on.dispose(); this.on = new Paper(this.host) }
-    this.on.begin(width, height)
+    this.warm()
+    if (this.on instanceof Glass) {
+      const state = this.on.check()
+      if (this.on.gone || state === 'falhou') { this.on.dispose(); this.on = new Paper(this.host) }
+      else if (state === 'montando') { this.resting = true; return }
+    }
+    this.resting = false
+    this.on!.begin(width, height)
   }
-  clip(from?: number, to?: number) { this.on.clip(from, to) }
-  draw(cell: Cell) { this.on.draw(cell) }
-  ring(y: number, front: boolean, ink: Rgb, force: number) { this.on.ring(y, front, ink, force) }
-  dispose() { this.on.dispose() }
+  clip(from?: number, to?: number) { if (!this.resting) this.on!.clip(from, to) }
+  draw(cell: Cell) { if (!this.resting) this.on!.draw(cell) }
+  ring(y: number, front: boolean, ink: Rgb, force: number) { if (!this.resting) this.on!.ring(y, front, ink, force) }
+  dispose() { this.on?.dispose() }
 }

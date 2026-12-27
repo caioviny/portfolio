@@ -2,6 +2,8 @@
  * Relevo topográfico vivo: um terreno 3D com curvas de nível que anda devagar para a frente
  * enquanto os morros sobem e descem. WebGL puro, um lote só de geometria; o traço das curvas é feito por pixel.
  */
+import { build, built } from './gpu'
+
 type Rgb = [number, number, number]
 
 /** Altura do terreno (−1 a 1, mais ou menos): senos encadeados, que dão morros arredondados e nunca se repetem na tela. */
@@ -70,6 +72,8 @@ export class Relief {
 
   private canvas: HTMLCanvasElement
   private gl: WebGLRenderingContext
+  private program!: WebGLProgram
+  private done = false
   private lost = (e: Event) => e.preventDefault()
   private back = () => this.setup()
 
@@ -89,14 +93,14 @@ export class Relief {
   private setup() {
     const { gl } = this
     gl.getExtension('OES_standard_derivatives')
-    const program = gl.createProgram()!
-    for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]] as const) {
-      const shader = gl.createShader(type)!
-      gl.shaderSource(shader, source)
-      gl.compileShader(shader)
-      gl.attachShader(program, shader)
-    }
-    gl.linkProgram(program)
+    this.program = build(gl, VERTEX, FRAGMENT)
+    this.done = false
+  }
+
+  /** Segunda parte, quando a placa já montou o desenho. */
+  private finish() {
+    const { gl, program } = this
+    this.done = true
     gl.useProgram(program)
     // de longe para perto: o morro da frente cobre o de trás
     const points: number[] = [], faces: number[] = []
@@ -121,6 +125,10 @@ export class Relief {
   /** `shift`: posição no carrossel, que também empurra o terreno; `open`: 0 a 1, projeto maximizado. */
   draw(o: { time: number; dt: number; accent: string; shift: number; sway: number; open: number; dpr: number }) {
     const { gl, canvas, at } = this
+    if (!this.done) {
+      if (!built(gl, this.program)) return
+      this.finish()
+    }
     const goal = rgb(o.accent)
     // a cor acompanha a troca de projeto no mesmo ritmo do fundo da página
     const k = this.color ? 1 - Math.exp(-o.dt * 5) : 1

@@ -8,6 +8,7 @@ import { MAP, SHIRT, SLOPE, type Patch } from './fabric'
 import { Play, SCREEN_MAP, type Zone } from './play'
 import { GRID, Hair, HairPass, type Strands } from './hair'
 import { Mouth } from './mouth'
+import { build, discard, pause, picture, settle, sizeOf, type Picture } from './gpu'
 
 export const ART = { width: 2400, height: 1350, hair: 308, desk: 1066 }
 // Recortes dentro da arte, em pixels: x, y, largura, altura.
@@ -73,7 +74,6 @@ uniform float nod; // inclinação da cabeça
 uniform vec4 box, cell;
 uniform float acting;
 uniform vec4 view;
-uniform vec2 texel;
 uniform vec2 grain;
 uniform vec3 leftHand, rightHand; // quadro da folha e deslocamento
 uniform float time, fade, fine, layers;
@@ -392,9 +392,7 @@ vec4 art(vec2 u) {
 vec4 take(vec2 u) { return art(u) * (1.0 - fade * smoothstep(0.940, 0.997, u.y)); }
 
 void main() {
-  vec2 u = view.xy + v * view.zw, o = texel * 0.25;
-  if (fine > 0.5) gl_FragColor = take(u);
-  else gl_FragColor = 0.25 * (take(u - o) + take(u + o) + take(u + vec2(o.x, -o.y)) + take(u + vec2(-o.x, o.y)));
+  gl_FragColor = take(view.xy + v * view.zw);
 }`
 
 const FIELD_UNIT = 11, MESS_UNIT = 13, SHEET_UNIT = 14
@@ -404,8 +402,9 @@ const load = (src: string) => new Promise<HTMLImageElement>((resolve, reject) =>
   image.onerror = reject
   image.src = src
 })
+const frameOver = () => new Promise<void>(done => requestAnimationFrame(() => done()))
 
-export interface DeskView { x: number; y: number; width: number; height: number }
+export interface DeskView { x: number; y: number; width: number; height: number; /** pontos do desenho por ponto da tela, em cada lado: com 2, o navegador reduz e as bordas ficam lisas */ over: number }
 
 /** Pisca a cada 4,7 s, às vezes duas vezes: 0 aberto, 4 fechado. */
 const LIDS = [[0.022, 1], [0.045, 2], [0.07, 3], [0.13, 4], [0.165, 3], [0.2, 2], [0.24, 1]]
@@ -433,35 +432,48 @@ function glanceAt(time: number, list = GLANCES) {
 /** Posição da cabeça (x, y, inclinação) na capa parada e em cada quadro das ações. */
 export type HeadPath = number[][]
 
-interface Media { action: Action; sheet: HTMLImageElement; gate: HTMLImageElement }
+interface Media { action: Action; sheet: Picture; gate: Picture; grain: number[] }
 interface Run { play: Action['play']; since: number; speed: number; cue: number; onCue?: () => void; done: () => void }
+
+export interface Desk {
+  /** Falso quando não há placa de vídeo: fica só a imagem parada. */
+  live: boolean
+  render(view: DeskView, time: number, tall?: boolean, watch?: { x: number; y: number } | null): void
+  perform(action: Action, ready: Promise<unknown>): Promise<void>
+  browse(action: Action, ready: Promise<unknown>, mix?: number, alone?: number): Promise<void>
+  prepare(action: Action): void
+  tap(action: Action, onTouch: () => void, patience?: number): Promise<void>
+  readonly touch: Play | null
+  busy(zone: Zone): boolean
+}
 
 export async function createDesk(
   canvas: HTMLCanvasElement,
   sources: { zones: string; loose: string; curls: string; strands: () => Promise<Strands>; groom?: Action; plate: string; board: string; left: string; right: string; bare: string; sleeves: string; eyes: string; mouth: string; look: string; head: number[] },
   cancelled = () => false,
-) {
-  const [plate, board, eyes, mouth, look] = await Promise.all([sources.plate, sources.board, sources.eyes, sources.mouth, sources.look].map(load))
+): Promise<Desk | null> {
+  // primeiro a página mostra a imagem parada; só depois a placa de vídeo entra em cena
+  await frameOver()
+  await pause(0)
   if (cancelled()) return null
   const gl = canvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false })
-
-  if (!gl) {
-    const ctx = canvas.getContext('2d')
-    return {
-      render(view: DeskView) {
-        if (!ctx) return
-        ctx.clearRect(0, 0, canvas.width, canvas.height)
-        ctx.drawImage(plate, (-view.x / view.width) * canvas.width, (-view.y / view.height) * canvas.height, canvas.width / view.width, canvas.height / view.height)
-      },
-      // Sem placa de vídeo fica só a imagem parada.
-      perform: (_action: Action, _start: Promise<unknown>) => new Promise<void>(() => {}),
-      browse: (_action: Action, _start: Promise<unknown>) => new Promise<void>(() => {}),
-      prepare: (_action: Action) => {},
-      tap: (_action: Action, onTouch: () => void) => onTouch(),
-      touch: null,
-      busy: () => true,
-    }
+  /** Sem placa de vídeo fica só a imagem parada. */
+  const flat: Desk = {
+    live: false,
+    render() {},
+    perform: () => new Promise<void>(() => {}),
+    browse: () => new Promise<void>(() => {}),
+    prepare() {},
+    tap: async (...[, onTouch]: [Action, () => void, number?]) => onTouch(),
+    touch: null,
+    busy: () => true,
   }
+  if (!gl) return flat
+  const basics = [[0, sources.plate], [1, sources.board], [2, sources.eyes], [5, sources.mouth], [6, sources.look]] as const
+  let main = build(gl, VERTEX, FRAGMENT, ['a'])
+  const [first, fits] = await Promise.all([Promise.all(basics.map(([, src]) => picture(src))), settle(gl, main)])
+  if (cancelled()) return null
+  if (!fits) return flat
 
   const uniforms: Record<string, WebGLUniformLocation | null> = {}
   const textures: WebGLTexture[] = []
@@ -469,14 +481,15 @@ export async function createDesk(
   let staged: Media | null = null
   let frame = -1
   // As camadas das mãos (duas folhas, fundo e mangas) chegam depois da primeira imagem; até lá elas descansam no teclado.
-  let hands: HTMLImageElement[] = []
+  const arms = [sources.left, sources.right, sources.bare, sources.sleeves]
+  let hands = false
   // O que se mexe com o toque também chega depois.
   let play: Play | null = null
-  let pieces: HTMLImageElement | null = null
-  let curls: HTMLImageElement | null = null
+  let pieces = false
+  let curls: Picture | null = null
   let pass: HairPass | null = null
 
-  const upload = (unit: number, image: HTMLImageElement) => {
+  const upload = (unit: number, image: Picture) => {
     gl.activeTexture(gl.TEXTURE0 + unit)
     gl.bindTexture(gl.TEXTURE_2D, textures[unit])
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
@@ -495,79 +508,92 @@ export async function createDesk(
     home()
   }
   const setup = () => {
-    const program = gl.createProgram()!
-    for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]] as const) {
-      const shader = gl.createShader(type)!
-      gl.shaderSource(shader, source)
-      gl.compileShader(shader)
-      gl.attachShader(program, shader)
-    }
-    gl.bindAttribLocation(program, 0, 'a')
-    gl.linkProgram(program)
+    const program = main
     gl.useProgram(program)
     const triangle = gl.createBuffer()
     gl.bindBuffer(gl.ARRAY_BUFFER, triangle)
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
     gl.enableVertexAttribArray(0)
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
-    for (const name of ['view', 'texel', 'time', 'lids', 'leftHand', 'rightHand', 'layers', 'grain', 'fine', 'fade', 'box', 'cell', 'acting', 'mood', 'gaze', 'sway', 'crown', 'stir', 'slide', 'cup', 'cupTime', 'pot', 'keyBox', 'keyPress', 'flat_', 'arrow', 'curly', 'locks', 'nod', 'crest', 'veiled', 'peeled', 'click']) uniforms[name] = gl.getUniformLocation(program, name)
+    for (const name of ['view', 'time', 'lids', 'leftHand', 'rightHand', 'layers', 'grain', 'fine', 'fade', 'box', 'cell', 'acting', 'mood', 'gaze', 'sway', 'crown', 'stir', 'slide', 'cup', 'cupTime', 'pot', 'keyBox', 'keyPress', 'flat_', 'arrow', 'curly', 'locks', 'nod', 'crest', 'veiled', 'peeled', 'click']) uniforms[name] = gl.getUniformLocation(program, name)
     ;['plate', 'board', 'eyes', 'action', 'gate', 'mouth', 'look', 'left', 'right', 'bare', 'sleeves', 'field', 'loose', 'mess'].forEach((name, unit) => {
       textures[unit] = gl.createTexture()!
       gl.uniform1i(gl.getUniformLocation(program, name), unit)
     })
-    ;[plate, board, eyes].forEach((image, unit) => upload(unit, image))
-    upload(5, mouth)
-    upload(6, look)
-    hands.forEach((image, i) => upload(7 + i, image))
-    if (staged) { upload(3, staged.sheet); upload(4, staged.gate) }
     gl.activeTexture(gl.TEXTURE0 + FIELD_UNIT)
     gl.bindTexture(gl.TEXTURE_2D, textures[FIELD_UNIT])
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, FIELD[0], FIELD[1], 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(FIELD[0] * FIELD[1] * 4).fill(128))
     for (const side of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, side, gl.CLAMP_TO_EDGE)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-    if (pieces) upload(FIELD_UNIT + 1, pieces)
     textures[SHEET_UNIT] = gl.createTexture()!
     home = () => {
       gl.useProgram(program)
       gl.bindBuffer(gl.ARRAY_BUFFER, triangle)
       gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
     }
-    comb()
     gl.uniformMatrix3fv(uniforms.flat_, false, SCREEN_MAP)
   }
+  /** Uma imagem por quadro da tela, para a animação não engasgar; depois de entregue, a cópia da memória é solta. */
+  const deliver = async (list: (readonly [number, string])[]) => {
+    const images = await Promise.all(list.map(([, src]) => picture(src)))
+    for (let i = 0; i < images.length; i++) {
+      if (cancelled()) return
+      upload(list[i][0], images[i])
+      discard(images[i])
+      await frameOver()
+    }
+  }
+  const fetchHands = async () => { await deliver(arms.map((src, i) => [7 + i, src])); hands = true }
+  const fetchPieces = async () => { await deliver([[FIELD_UNIT + 1, sources.loose]]); pieces = true }
+  const fetchCurls = async () => {
+    curls = await picture(sources.curls)
+    if (!cancelled()) comb()
+    discard(curls)
+    curls = null
+  }
   setup()
-  Promise.all([load(sources.zones), load(sources.loose)]).then(([zones, sheet]) => {
-    if (cancelled()) return
-    pieces = sheet
-    upload(FIELD_UNIT + 1, sheet)
-    play = new Play(zones)
-    Promise.all([load(sources.curls), sources.strands()]).then(([image, strands]) => {
-      if (cancelled() || !play) return
-      curls = image
-      play.hair = new Hair(strands)
-      comb()
-    }, () => {})
-  }, () => {})
+  basics.forEach(([unit], i) => { upload(unit, first[i]); discard(first[i]) })
   const knit = (at: Patch, row: number, bytes: Uint8Array) => {
     gl.activeTexture(gl.TEXTURE0 + FIELD_UNIT)
     gl.bindTexture(gl.TEXTURE_2D, textures[FIELD_UNIT])
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, row, at.cols, at.rows, gl.RGBA, gl.UNSIGNED_BYTE, bytes)
   }
-  Promise.all([sources.left, sources.right, sources.bare, sources.sleeves].map(load)).then(images => {
+  // o resto chega em ordem de uso, com ele já na tela: mãos, peças soltas e cachos
+  ;(async () => {
+    await fetchHands()
+    const [zones] = await Promise.all([load(sources.zones), fetchPieces()])
     if (cancelled()) return
-    hands = images
-    hands.forEach((image, i) => upload(7 + i, image))
-  }, () => {})
-  canvas.addEventListener('webglcontextlost', e => e.preventDefault())
-  canvas.addEventListener('webglcontextrestored', setup)
+    play = new Play(zones)
+    const [strands] = await Promise.all([sources.strands(), pause(400)])
+    play.hair = new Hair(strands)
+    await fetchCurls()
+  })().catch(() => {})
+  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); hands = pieces = false; pass = null })
+  canvas.addEventListener('webglcontextrestored', async () => {
+    main = build(gl, VERTEX, FRAGMENT, ['a'])
+    if (!await settle(gl, main) || cancelled()) return
+    setup()
+    await deliver([...basics])
+    const again = staged
+    if (again) await deliver([[3, again.action.sheet], [4, again.action.gate]])
+    await fetchHands()
+    await fetchPieces()
+    if (play?.hair) await fetchCurls()
+  })
 
   const media = new Map<Action, Promise<Media>>()
   const fetchMedia = async (action: Action): Promise<Media> => {
-    const [sheet, gate] = await Promise.all([load(action.sheet), load(action.gate)])
-    await sheet.decode().catch(() => {})
-    return { action, sheet, gate }
+    const [sheet, gate] = await Promise.all([picture(action.sheet), picture(action.gate)])
+    return { action, sheet, gate, grain: sizeOf(sheet) }
+  }
+  const prepare = (action: Action) => { if (!media.has(action)) media.set(action, fetchMedia(action)) }
+  /** Ação da rotina terminada: já está na placa, e a cópia da memória pode ir embora. */
+  const drop = (done: Media) => {
+    if (media.has(done.action)) return
+    discard(done.sheet)
+    discard(done.gate)
   }
   const stage = (next: Media) => {
     if (staged === next) return
@@ -611,7 +637,7 @@ export async function createDesk(
 
   /** Desarrumaram o cabelo dele: larga o teclado e ajeita com a mão. */
   const groom = async (action: Action) => {
-    if (!media.has(action)) media.set(action, fetchMedia(action))
+    prepare(action)
     const loaded = await media.get(action)!.catch(() => null)
     if (!loaded || tapping || run) return
     tapping = true
@@ -640,6 +666,7 @@ export async function createDesk(
   }
 
   return {
+    live: true,
     /** `watch`: ponto da arte que ele acompanha com os olhos (o cursor), quando houver. */
     render(view: DeskView, time: number, tall = false, watch: { x: number; y: number } | null = null) {
       const dt = Math.min(0.1, Math.max(0, time - clock))
@@ -656,7 +683,7 @@ export async function createDesk(
           if (next.mouse) typist.solo()
           else typist.rest()
         } else if (!tapping) typist.resume(time)
-        if (hands.length) poses = typist.at(time)
+        if (hands) poses = typist.at(time)
         // A ação parte das mãos em descanso: espera o último toque terminar.
         if (typist.idle && settled) { settled(); settled = undefined }
         if (next && !tapping && !errand && !play?.hair?.messy && (next.mouse ? typist.rightFree : typist.idle)) { const { begin } = next; next = null; begin() }
@@ -680,7 +707,7 @@ export async function createDesk(
             else hair.comb(dt, 1.1)
           }
           if (hair.update(dt)) knit({ ...SHIRT, cols: GRID[0], rows: GRID[1] }, ROWS.hair, hair.mask)
-          if (hair.on && pass) pass.draw(hair, SHEET_UNIT, home)
+          if (hair.on && pass?.ready) pass.draw(hair, SHEET_UNIT, home)
         }
         if (play.paper.update(dt)) knit(MAP, ROWS.map, play.paper.bytes)
       }
@@ -710,15 +737,14 @@ export async function createDesk(
       gl.clearColor(0, 0, 0, 0)
       gl.clear(gl.COLOR_BUFFER_BIT)
       gl.uniform4f(uniforms.view, view.x, view.y, view.width, view.height)
-      gl.uniform2f(uniforms.texel, view.width / canvas.width, view.height / canvas.height)
       gl.uniform1f(uniforms.time, time)
-      gl.uniform1f(uniforms.layers, poses.length ? 1 : 0)
+      gl.uniform1f(uniforms.layers, hands && poses.length ? 1 : 0)
       if (poses.length) {
         const [l, r] = poses
         gl.uniform3f(uniforms.leftHand, l.frame, l.x, l.y)
         gl.uniform3f(uniforms.rightHand, r.frame, r.x, r.y)
       }
-      gl.uniform1f(uniforms.fine, (view.width / canvas.width) * ART.width < 0.85 ? 1 : 0)
+      gl.uniform1f(uniforms.fine, (view.width / canvas.width) * ART.width * view.over < 0.85 ? 1 : 0)
       gl.uniform1f(uniforms.fade, tall ? 1 : 0)
       gl.uniform3f(uniforms.mood, lips[0], lips[1], lips[2])
       gl.uniform1f(uniforms.nod, nod)
@@ -730,7 +756,7 @@ export async function createDesk(
         const { box, cols, rows } = staged.action
         gl.uniform4f(uniforms.box, box[0], box[1], box[2], box[3])
         gl.uniform4f(uniforms.cell, frame % cols, Math.floor(frame / cols), 1 / cols, 1 / rows)
-        gl.uniform2f(uniforms.grain, staged.sheet.naturalWidth, staged.sheet.naturalHeight)
+        gl.uniform2f(uniforms.grain, staged.grain[0], staged.grain[1])
       }
       const lid = alive && time > 1 ? lidAt(time) : 0
       const [one, other] = play && alive ? play.lids() : [0, 0]
@@ -739,7 +765,7 @@ export async function createDesk(
       supple += ((run ? 0 : 1) - supple) * Math.min(1, dt * (run ? 14 : 5))
       gl.uniform3f(uniforms.stir, play?.shirt.awake ? supple : 0, 0, play?.paper.awake ? 1 : 0)
       const hair = play?.hair
-      gl.uniform1f(uniforms.curly, hair?.on && pass ? 1 : 0)
+      gl.uniform1f(uniforms.curly, hair?.on && pass?.ready ? 1 : 0)
       if (hair) gl.uniform4f(uniforms.locks, hair.box[0], hair.box[1], hair.box[2], hair.box[3])
       gl.uniform3f(uniforms.crest, still[0], still[1], still[2])
       gl.uniform1f(uniforms.peeled, pieces ? 1 : 0)
@@ -773,6 +799,7 @@ export async function createDesk(
       await new Promise<void>(begin => { next = { media: loaded, mouse: false, begin } })
       stage(loaded)
       await start(action)
+      drop(loaded)
     },
     /** Vai ao mouse: `mix` segundos com a outra mão digitando, depois `alone` segundos só no mouse. */
     async browse(action: Action, ready: Promise<unknown>, mix = 5.5, alone = 6) {
@@ -785,14 +812,13 @@ export async function createDesk(
         errand = { solo: clock + mix, end: clock + mix + alone, done }
         mouse.start(clock)
       })
+      drop(loaded)
     },
     /** Deixa a ação carregada para responder na hora. */
-    prepare(action: Action) {
-      if (!media.has(action)) media.set(action, fetchMedia(action))
-    },
+    prepare,
     /** Responde a um clique: larga o que estiver fazendo, estica o braço e chama `onTouch` quando o dedo encosta. `patience`: quanto esperar pela imagem, em ms. */
     async tap(action: Action, onTouch: () => void, patience = 250) {
-      this.prepare(action)
+      prepare(action)
       const loaded = await Promise.race([media.get(action)!.catch(() => null), new Promise<null>(late => setTimeout(late, patience, null))])
       if (!loaded || tapping) return onTouch()
       tapping = true

@@ -3,6 +3,8 @@
  * própria mola. O dedo empurra só os que estão embaixo dele; um toque passa e eles voltam, e segurar vai desarrumando
  * devagar, a partir dali. Parado, o desenho é o mesmo da imagem da capa. Quem compõe é lib/desk.ts.
  */
+import { build, built } from './gpu'
+
 export interface Strands {
   /** Caixa na arte: x, y, largura, altura. */
   box: number[]
@@ -219,16 +221,7 @@ export class HairPass {
   constructor(gl: WebGLRenderingContext, hair: Hair, into: { unit: number; texture: WebGLTexture }, scale: number) {
     this.gl = gl
     this.size = [Math.round(hair.box[2] * scale), Math.round(hair.box[3] * scale)]
-    const program = this.program = gl.createProgram()!
-    for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]] as const) {
-      const shader = gl.createShader(type)!
-      gl.shaderSource(shader, source)
-      gl.compileShader(shader)
-      gl.attachShader(program, shader)
-    }
-    gl.bindAttribLocation(program, 0, 'at')
-    gl.bindAttribLocation(program, 1, 'from')
-    gl.linkProgram(program)
+    this.program = build(gl, VERTEX, FRAGMENT, ['at', 'from'])
     this.vertices = gl.createBuffer()
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vertices)
     gl.bufferData(gl.ARRAY_BUFFER, hair.mesh.byteLength, gl.DYNAMIC_DRAW)
@@ -245,6 +238,9 @@ export class HairPass {
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, into.texture, 0)
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
   }
+
+  /** Montado e pronto para desenhar. */
+  get ready() { return built(this.gl, this.program) }
 
   /** `back`: devolve à placa o programa e os vértices do desenho principal. */
   draw(hair: Hair, sheetUnit: number, back: () => void) {
