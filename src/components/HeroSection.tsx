@@ -62,7 +62,7 @@ const RESUME = `${import.meta.env.BASE_URL}curriculo-caio-tavares.pdf`
 export default function HeroSection() {
   const sectionRef = useRef<HTMLElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const posterRef = useRef<HTMLImageElement>(null)
+  const posterRef = useRef<HTMLDivElement>(null)
   const nameRef = useRef<HTMLHeadingElement>(null)
   const introRef = useRef<HTMLDivElement>(null)
   const aboutRef = useRef<HTMLDivElement>(null)
@@ -196,8 +196,9 @@ export default function HeroSection() {
     }
 
     const show = () => poster.parentElement!.classList.add('is-ready')
-    if (poster.complete) show()
-    else poster.addEventListener('load', show, { once: true })
+    const still = poster.querySelector('img')!
+    if (still.complete) show()
+    else still.addEventListener('load', show, { once: true })
 
     const resize = new ResizeObserver(layout)
     resize.observe(section)
@@ -297,7 +298,7 @@ export default function HeroSection() {
 
       <div className="hero-desk" role="img" aria-label="Caio digitando na mesa de trabalho, com notebook, caneca, um mapa e a tela do SeePlace">
         {/* Ele já aparece com a página; a versão viva entra por cima, igual, quando a placa de vídeo termina de se preparar. */}
-        <img ref={posterRef} src={plate} alt="" decoding="async" fetchPriority="high" draggable={false} />
+        <div ref={posterRef} className="hero-still"><img src={plate} alt="" decoding="async" fetchPriority="high" draggable={false} /></div>
         <canvas ref={canvasRef} />
       </div>
 
