@@ -620,7 +620,7 @@ export default function ExperienceSection() {
           </div>
         </div>
 
-        <button className="xp-more" data-on={resting !== null || undefined} tabIndex={resting === null ? -1 : 0} onClick={toggle} aria-expanded={open} aria-controls="historia">
+        <button className="xp-more" data-on={resting !== null || undefined} data-open={open || undefined} tabIndex={resting === null ? -1 : 0} onClick={toggle} aria-expanded={open} aria-controls="historia">
           <span key={tapped} className="xp-tap" aria-hidden="true" />
           <i data-open={open || undefined} aria-hidden="true" />
           <b>{open ? 'Fechar' : 'Ler mais'}</b>

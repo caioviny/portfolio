@@ -144,6 +144,16 @@ export default function HeroSection() {
       const box = section.getBoundingClientRect(), { x, y, width, height } = seenView()
       return { x: (x + ((clientX - box.left) / box.width) * width) * ART.width, y: (y + ((clientY - box.top) / box.height) * height) * ART.height }
     }
+    /** A versão viva só fica no lugar da imagem parada enquanto está inteira na placa de vídeo. */
+    let alive = false, hiding = 0
+    const swap = (whole: boolean) => {
+      if (whole === alive) return
+      alive = whole
+      clearTimeout(hiding)
+      canvas.classList.toggle('is-ready', whole)
+      if (whole && !calm) hiding = window.setTimeout(() => { poster.style.visibility = 'hidden' }, 450)
+      else poster.style.visibility = ''
+    }
     const draw = (now: number) => {
       pointer.sx += (pointer.x - pointer.sx) * 0.06
       pointer.sy += (pointer.y - pointer.sy) * 0.06
@@ -152,6 +162,7 @@ export default function HeroSection() {
       const watching = now - pointer.moved < 1600
       const watch = watching ? spot({ clientX: pointer.px, clientY: pointer.py }) : null
       desk?.render(seenView(), (now - born) / 1000, section.classList.contains('is-tall'), watch)
+      swap(!!desk?.whole)
     }
     /** O alcance em que o dedo cai dentro do botão, se houver. */
     const reachFor = (button: HTMLElement) => {
@@ -206,7 +217,9 @@ export default function HeroSection() {
     const seen = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; play() })
     seen.observe(section)
     window.addEventListener('pointermove', onMove)
-    document.addEventListener('visibilitychange', play)
+    const back = () => { if (!document.hidden) desk?.check(); play() }
+    document.addEventListener('visibilitychange', back)
+    window.addEventListener('pageshow', back)
 
     // Cumprimenta quem chega e trabalha em ciclos: digita, usa o mouse (com a outra mão digitando e depois descansando),
     // volta a digitar. Entre um ciclo e outro, toma café ou para para pensar.
@@ -227,9 +240,7 @@ export default function HeroSection() {
       desk = stage
       born = performance.now()
       draw(born)
-      canvas.classList.add('is-ready')
       show()
-      setTimeout(() => { poster.style.visibility = 'hidden' }, 450)
       play()
       const saving = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData
       if (!calm) letGo = fingers(section, spot, stage, (zone, at) => {
@@ -265,7 +276,9 @@ export default function HeroSection() {
       resize.disconnect()
       seen.disconnect()
       window.removeEventListener('pointermove', onMove)
-      document.removeEventListener('visibilitychange', play)
+      document.removeEventListener('visibilitychange', back)
+      window.removeEventListener('pageshow', back)
+      clearTimeout(hiding)
     }
   }, [])
 

@@ -19,8 +19,8 @@
 .hero-still::before { right: calc(100% - 1px); }
 .hero-still::after { left: calc(100% - 1px); background-image: url('../assets/capa/mesa-direita.webp'); }
 .hero.is-tall .hero-still { -webkit-mask-image: linear-gradient(#000 94%, transparent 99.7%); mask-image: linear-gradient(#000 94%, transparent 99.7%); }
-.hero-desk canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 0.3s; }
-.hero-desk canvas.is-ready { opacity: 1; }
+.hero-desk canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+.hero-desk canvas.is-ready { opacity: 1; transition: opacity 0.3s; }
 /* Ele fica à frente do texto: a mão passa por cima ao acenar. No celular o texto vai sobre a mesa. */
 .hero-text { position: absolute; z-index: 1; animation: hero-in 0.7s 0.45s cubic-bezier(0.2, 0.9, 0.3, 1) backwards; }
 .hero-text h2 { margin: 0; font: 600 clamp(1.25rem, 1.75vw, 1.6rem)/1.2 Poppins, sans-serif; letter-spacing: -0.01em; text-wrap: balance; }

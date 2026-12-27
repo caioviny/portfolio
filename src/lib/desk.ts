@@ -9,7 +9,7 @@ import { Play, SCREEN_MAP, type Zone } from './play'
 import { GRID, Hair, HairPass, type Strands } from './hair'
 import { Mouth } from './mouth'
 import { feelEdge, FEEL, TUG, type Felt } from './tug'
-import { build, discard, pause, picture, settle, sizeOf, type Picture } from './gpu'
+import { arrived, build, discard, forget, pause, picture, settle, sizeOf, type Picture } from './gpu'
 
 export const ART = { width: 2400, height: 1350, hair: 308, desk: 1066 }
 // Recortes dentro da arte, em pixels: x, y, largura, altura.
@@ -437,11 +437,18 @@ function glanceAt(time: number, list = GLANCES) {
 export type HeadPath = number[][]
 
 interface Media { action: Action; sheet: Picture; gate: Picture; grain: number[] }
+const LOOKS = [0, 0.4, 1, 2, 3, 4.5, 6, 8, 11, 15]
+const CHEST = [1200, 880]
+
 interface Run { play: Action['play']; since: number; speed: number; cue: number; onCue?: () => void; done: () => void }
 
 export interface Desk {
   /** Falso quando não há placa de vídeo: fica só a imagem parada. */
   live: boolean
+  /** Todas as imagens dele estão na placa de vídeo. Enquanto não estiverem, quem aparece é a imagem parada. */
+  readonly whole: boolean
+  /** Voltaram à página: confere se a placa de vídeo ainda tem as imagens e, se não tiver, manda de novo. */
+  check(): void
   render(view: DeskView, time: number, tall?: boolean, watch?: { x: number; y: number } | null): void
   perform(action: Action, ready: Promise<unknown>): Promise<void>
   browse(action: Action, ready: Promise<unknown>, mix?: number, alone?: number): Promise<void>
@@ -464,6 +471,8 @@ export async function createDesk(
   /** Sem placa de vídeo fica só a imagem parada. */
   const flat: Desk = {
     live: false,
+    whole: false,
+    check() {},
     render() {},
     perform: () => new Promise<void>(() => {}),
     browse: () => new Promise<void>(() => {}),
@@ -493,7 +502,24 @@ export async function createDesk(
   let curls: Picture | null = null
   let pass: HairPass | null = null
 
+  /** Tamanho do que já chegou em cada lugar da placa. */
+  const filled = new Map<number, number[]>()
+  const intact = (unit: number) => { const [w, h] = filled.get(unit)!; return arrived(gl, textures[unit], w, h) }
+  /** Manda a imagem para a placa e confere se chegou; se não, tenta por uma cópia já desenhada. */
   const upload = (unit: number, image: Picture) => {
+    const [width, height] = sizeOf(image)
+    filled.set(unit, [width, height])
+    if (send(unit, image)) return true
+    const copy = document.createElement('canvas')
+    copy.width = width
+    copy.height = height
+    copy.getContext('2d')?.drawImage(image, 0, 0)
+    const done = send(unit, copy)
+    copy.width = copy.height = 0
+    if (!done) filled.delete(unit)
+    return done
+  }
+  const send = (unit: number, image: Picture | HTMLCanvasElement) => {
     gl.activeTexture(gl.TEXTURE0 + unit)
     gl.bindTexture(gl.TEXTURE_2D, textures[unit])
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
@@ -501,13 +527,14 @@ export async function createDesk(
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+    return intact(unit)
   }
   /** Volta ao desenho principal depois de desenhar os cachos. */
   let home = () => {}
   /** Prepara o desenho dos cachos soltos, quando a folha deles já chegou. */
   const comb = () => {
     if (!curls || !play?.hair) return
-    upload(SHEET_UNIT, curls)
+    if (!upload(SHEET_UNIT, curls)) return
     pass = new HairPass(gl, play.hair, { unit: MESS_UNIT, texture: textures[MESS_UNIT] }, CURL)
     home()
   }
@@ -538,18 +565,31 @@ export async function createDesk(
     }
     gl.uniformMatrix3fv(uniforms.flat_, false, SCREEN_MAP)
   }
-  /** Uma imagem por quadro da tela, para a animação não engasgar; depois de entregue, a cópia da memória é solta. */
-  const deliver = async (list: (readonly [number, string])[]) => {
-    const images = await Promise.all(list.map(([, src]) => picture(src)))
+  /**
+   * Uma imagem por quadro da tela, para a animação não engasgar; depois de entregue, a cópia da memória é solta. A que
+   * não chega é aberta de novo e reenviada; falso se nem assim.
+   */
+  const deliver = async (list: (readonly [number, string])[], opened?: Picture[]) => {
+    const images = opened ?? await Promise.all(list.map(([, src]) => picture(src)))
+    let all = true
     for (let i = 0; i < images.length; i++) {
-      if (cancelled()) return
-      upload(list[i][0], images[i])
+      if (cancelled()) return false
+      let done = upload(list[i][0], images[i])
       discard(images[i])
-      await frameOver()
+      for (let wait = 150; !done && wait < 2000 && !gl.isContextLost(); wait *= 3) {
+        await pause(wait)
+        const again = await picture(list[i][1])
+        if (cancelled()) return false
+        done = upload(list[i][0], again)
+        discard(again)
+      }
+      all &&= done
+      if (!opened) await frameOver()
     }
+    return all
   }
-  const fetchHands = async () => { await deliver(arms.map((src, i) => [7 + i, src])); hands = true }
-  const fetchPieces = async () => { await deliver([[FIELD_UNIT + 1, sources.loose]]); pieces = true }
+  const fetchHands = async () => { hands = await deliver(arms.map((src, i) => [7 + i, src])) }
+  const fetchPieces = async () => { pieces = await deliver([[FIELD_UNIT + 1, sources.loose]]) }
   const fetchCurls = async () => {
     curls = await picture(sources.curls)
     if (!cancelled()) comb()
@@ -557,7 +597,9 @@ export async function createDesk(
     curls = null
   }
   setup()
-  basics.forEach(([unit], i) => { upload(unit, first[i]); discard(first[i]) })
+  // sem a imagem principal na placa ele apareceria preto: melhor ficar com a imagem parada
+  if (!await deliver([...basics], first)) return cancelled() ? null : flat
+  let whole = true
   const knit = (at: Patch, row: number, bytes: Uint8Array) => {
     gl.activeTexture(gl.TEXTURE0 + FIELD_UNIT)
     gl.bindTexture(gl.TEXTURE_2D, textures[FIELD_UNIT])
@@ -608,18 +650,43 @@ export async function createDesk(
     play.hair = new Hair(strands)
     await fetchCurls()
   })().catch(() => {})
-  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); hands = pieces = false; pass = null; scope = null })
-  canvas.addEventListener('webglcontextrestored', async () => {
-    main = build(gl, VERTEX, FRAGMENT, ['a'])
-    if (!await settle(gl, main) || cancelled()) return
-    setup()
-    await deliver([...basics])
+  /** Refaz tudo na placa. Até a parte principal chegar, quem aparece é a imagem parada; depois de três falhas, fica nela. */
+  let reviving = 0, failures = 0
+  const revive = async () => {
+    const turn = ++reviving
+    const old = () => cancelled() || turn !== reviving
     const again = staged
-    if (again) await deliver([[3, again.action.sheet], [4, again.action.gate]])
+    whole = hands = pieces = false
+    pass = null
+    scope = null
+    staged = null
+    filled.clear()
+    textures.forEach(texture => gl.deleteTexture(texture))
+    main = build(gl, VERTEX, FRAGMENT, ['a'])
+    if (!await settle(gl, main) || old()) return
+    setup()
+    if (!await deliver([...basics]) || old()) return
+    if (again && await deliver([[3, again.action.sheet], [4, again.action.gate]]) && !old()) staged ??= again
+    if (old()) return
+    whole = true
+    since = clock
+    looked = 0
     await fetchHands()
     await fetchPieces()
-    if (play?.hair) await fetchCurls()
-  })
+    if (play?.hair && !old()) await fetchCurls()
+  }
+  const failed = () => { whole = false; if (++failures <= 3) revive().catch(() => {}) }
+  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); reviving++; whole = hands = pieces = false; pass = null; scope = null })
+  canvas.addEventListener('webglcontextrestored', () => { forget(gl); revive().catch(() => {}) })
+  /** Quando conferir o que saiu na tela, em segundos: no primeiro quadro e enquanto o resto da página se prepara. */
+  let since = 0, looked = 0, look = false
+  /** O peito da camisa está sempre à vista; vazio ou preto ali, a placa falhou. */
+  const shown = (view: DeskView) => {
+    const x = (CHEST[0] / ART.width - view.x) / view.width, y = (CHEST[1] / ART.height - view.y) / view.height
+    const dot = new Uint8Array(4)
+    gl.readPixels(Math.round(x * canvas.width), Math.round((1 - y) * canvas.height), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, dot)
+    return dot[3] > 200 && Math.max(dot[0], dot[1], dot[2]) > 12
+  }
 
   const media = new Map<Action, Promise<Media>>()
   const fetchMedia = async (action: Action): Promise<Media> => {
@@ -633,11 +700,12 @@ export async function createDesk(
     discard(done.sheet)
     discard(done.gate)
   }
+  /** Falso quando as imagens da ação não chegam à placa: aí ele não faz o gesto. */
   const stage = (next: Media) => {
-    if (staged === next) return
-    staged = next
-    upload(3, next.sheet)
-    upload(4, next.gate)
+    if (staged === next) return true
+    staged = upload(3, next.sheet) && upload(4, next.gate) ? next : null
+    look = true
+    return !!staged
   }
 
   // Quem sorteia as teclas: descansa antes e durante uma ação e recomeça quando ela devolve as mãos.
@@ -682,8 +750,8 @@ export async function createDesk(
     if (!loaded || tapping || run) return
     tapping = true
     await free()
-    stage(loaded)
-    await start(action)
+    if (stage(loaded)) await start(action)
+    else sources.groom = undefined // ajeita sozinho, sem a mão
     if (next) stage(next.media)
     tapping = false
   }
@@ -707,6 +775,8 @@ export async function createDesk(
 
   return {
     live: true,
+    get whole() { return whole && !gl.isContextLost() },
+    check() { if (whole && !gl.isContextLost() && ![...filled.keys()].every(intact)) failed() },
     /** `watch`: ponto da arte que ele acompanha com os olhos (o cursor), quando houver. */
     render(view: DeskView, time: number, tall = false, watch: { x: number; y: number } | null = null) {
       const dt = Math.min(0.1, Math.max(0, time - clock))
@@ -793,7 +863,7 @@ export async function createDesk(
       gl.uniform2f(uniforms.gaze, (gaze.yaw + YAW) / 2.5, gaze.pitch >= 0 ? 2 - gaze.pitch / 3 : 2 - gaze.pitch / 3.5)
       gl.uniform2f(uniforms.sway, swing(lag.x - pose[0]), swing(lag.y - pose[1]))
       gl.uniform3f(uniforms.crown, pose[0], pose[1], pose[2])
-      gl.uniform1f(uniforms.acting, frame >= 0 ? 1 : 0)
+      gl.uniform1f(uniforms.acting, frame >= 0 && staged ? 1 : 0)
       if (frame >= 0 && staged) {
         const { box, cols, rows } = staged.action
         gl.uniform4f(uniforms.box, box[0], box[1], box[2], box[3])
@@ -833,6 +903,11 @@ export async function createDesk(
         gl.uniform3f(uniforms.arrow, cursor?.x ?? 0, cursor?.y ?? 0, cursor ? 1 : 0)
       }
       gl.drawArrays(gl.TRIANGLES, 0, 3)
+      if (whole && (look || time - since >= LOOKS[looked]) && !gl.isContextLost()) {
+        while (time - since >= LOOKS[looked]) looked++
+        look = false
+        if (!shown(view)) failed()
+      }
     },
     /** Tudo que responde ao dedo ou ao cursor; nulo até as peças chegarem. `busy`: a peça está na mão dele. */
     get touch() { return play },
@@ -848,8 +923,7 @@ export async function createDesk(
       if (!run && !tapping) stage(loaded)
       await ready
       await new Promise<void>(begin => { next = { media: loaded, mouse: false, begin } })
-      stage(loaded)
-      await start(action)
+      if (stage(loaded)) await start(action)
       drop(loaded)
     },
     /** Vai ao mouse: `mix` segundos com a outra mão digitando, depois `alone` segundos só no mouse. */
@@ -858,8 +932,7 @@ export async function createDesk(
       if (!run && !tapping) stage(loaded)
       await ready
       await new Promise<void>(begin => { next = { media: loaded, mouse: true, begin } })
-      stage(loaded)
-      await new Promise<void>(done => {
+      if (stage(loaded)) await new Promise<void>(done => {
         const now = clock - halted
         errand = { solo: now + mix, end: now + mix + alone, done }
         mouse.start(now)
@@ -875,8 +948,8 @@ export async function createDesk(
       if (!loaded || tapping) return onTouch()
       tapping = true
       await free()
-      stage(loaded)
-      await start(action, action.play.findIndex(([n]) => n === 7), onTouch)
+      if (stage(loaded)) await start(action, action.play.findIndex(([n]) => n === 7), onTouch)
+      else onTouch()
       if (next) stage(next.media)
       tapping = false
     },
