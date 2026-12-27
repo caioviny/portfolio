@@ -6,6 +6,8 @@ import { Typist, type Pose } from './typing'
 import { MouseHand } from './mouse'
 import { MAP, SHIRT, SLOPE, type Patch } from './fabric'
 import { Play, SCREEN_MAP, type Zone } from './play'
+import { GRID, Hair, HairPass, type Strands } from './hair'
+import { Mouth } from './mouth'
 
 export const ART = { width: 2400, height: 1350, hair: 308, desk: 1066 }
 // Recortes dentro da arte, em pixels: x, y, largura, altura.
@@ -17,10 +19,12 @@ const FRONT = [872, 872, 680, 404] // onde os antebraços se mexem: o fundo sem 
 const LEFT_ARM = [1479.2, 1034.3, 1344.4, 1133]
 const RIGHT_ARM = [923.8, 1038.2, 1056.2, 1136.6]
 const EYES = [1032, 405, 336, 180]
-const MOUTH = [1032, 445, 336, 200]
-/** Olhar: 7 direções na horizontal (graus) por 4 na vertical, já renderizadas; entre uma e outra, mistura as vizinhas. */
+const MOUTH = [1080, 480, 244, 180]
+const LIPS = [4, 3] // colunas e linhas da folha
+/** Olhar: 13 direções na horizontal por 7 na vertical, em passos finos, para a pupila nunca aparecer duas vezes. */
 const LOOK = [1092, 446, 220, 68]
 const YAW = 15, UP = 6, DOWN = 14
+const SIGHT = [13, 7]
 const TILES = [8, 6]
 /** Folha com o que se solta da mesa: o recorte de cada peça e a mesa sem ela. Caixa na arte e lugar na folha. */
 const LOOSE = [1050, 1220]
@@ -28,14 +32,16 @@ const LOOSE = [1050, 1220]
 const RODENT = [800, 1080, 140, 150]
 const SHEET_BOX = [40, 1150, 700, 160], CUP_BOX = [1650, 1050, 210, 195], POT_BOX = [20, 830, 270, 330]
 /** Malhas do tecido, do cabelo e do mapa, empilhadas em uma textura só. */
-const FIELD = [64, 74]
-const ROWS = { shirt: 0, map: 57 }
+const FIELD = [64, 110]
+const ROWS = { shirt: 0, map: 57, hair: 75 }
+/** Pontos por pixel da arte no desenho dos cachos soltos. */
+const CURL = 1.6
 
 /**
  * Ações que ele faz de tempos em tempos. Cada uma tem uma folha de quadros (só do que se mexe) e uma máscara
  * que diz onde ela vale; no resto continua a imagem nítida da mesa. `play` é a lista de [quadro, duração em ms].
  */
-export interface Action { sheet: string; gate: string; box: number[]; cols: number; rows: number; play: [number, number][]; head?: HeadPath; /** quadros em que a mão penteia o cabelo */ comb?: number[] }
+export interface Action { sheet: string; gate: string; box: number[]; cols: number; rows: number; play: [number, number][]; head?: HeadPath; /** onde a mão está no cabelo em cada quadro em que penteia, na arte */ comb?: Record<number, [number, number]>; /** o rosto não muda de lugar: olhar, piscada e boca continuam vivos */ alive?: boolean; /** quanto a cabeça inclina, em radianos */ tilt?: number }
 
 const range = (from: number, to: number) => Array.from({ length: Math.abs(to - from) + 1 }, (_, i) => from + i * Math.sign(to - from || 1))
 const beat = (frames: number[], ms: number) => frames.map((frame): [number, number] => [frame, ms])
@@ -59,10 +65,11 @@ const mesh = (at: Patch, row: number) => `knit(p, ${vec4([at.x, at.y, at.step, r
 const FRAGMENT = `
 precision highp float;
 varying vec2 v;
-uniform sampler2D plate, board, eyes, action, gate, mouth, look, left, right, bare, sleeves, field, loose, mess, messGate;
+uniform sampler2D plate, board, eyes, action, gate, mouth, look, left, right, bare, sleeves, field, loose, mess;
 uniform vec2 gaze, sway;
 uniform vec3 crown;
-uniform vec2 mood;
+uniform vec3 mood; // boca: dois quadros vizinhos (-1 é o descanso) e a passagem entre eles
+uniform float nod; // inclinação da cabeça
 uniform vec4 box, cell;
 uniform float acting;
 uniform vec4 view;
@@ -81,8 +88,8 @@ uniform float keyPress;
 uniform vec2 click; // botão do mouse e quanto está apertado
 uniform mat3 flat_; // da arte para a tela dele, de 0 a 1
 uniform vec3 arrow;
-uniform vec4 mane; // cabelo: jeito de agora, o anterior, passagem entre eles e se há algo desarrumado
-uniform vec2 phase; // quadro de cada um
+uniform float curly; // 1 quando há cachos fora do lugar
+uniform vec4 locks; // caixa deles na arte
 uniform vec3 crest; // a cabeça parada
 uniform float veiled; // 1 quando a mão passa na frente do cabelo
 uniform float peeled; // 1 quando a folha de peças já chegou
@@ -99,8 +106,8 @@ const vec4 M = ${vec4(MOUTH)};
 const vec4 L = ${vec4(LOOK)};
 
 vec4 glance(vec2 cell, vec2 m) {
-  cell = clamp(cell, vec2(0.0), vec2(6.0, 3.0));
-  return texture2D(look, (cell + clamp(m, 0.012, 0.988)) / vec2(7.0, 4.0));
+  cell = clamp(cell, vec2(0.0), vec2(${SIGHT[0] - 1}.0, ${SIGHT[1] - 1}.0));
+  return texture2D(look, (cell + clamp(m, 0.012, 0.988)) / vec2(${SIGHT[0]}.0, ${SIGHT[1]}.0));
 }
 /** Cabelo solto: só a parte de fora da cabeça ondula, e a raiz fica presa. O centro acompanha a cabeça em cada quadro. */
 vec2 hair(vec2 p) {
@@ -287,6 +294,12 @@ vec4 arm(vec4 c, vec2 p, vec4 bones, vec3 hand, vec4 box, sampler2D sheet) {
   return c;
 }
 
+/** Um quadro da boca por cima do rosto. */
+vec4 lips(vec4 c, vec2 m, float n) {
+  if (n < -0.5) return c;
+  vec4 l = texture2D(mouth, (vec2(mod(n, ${LIPS[0]}.0), floor(n / ${LIPS[0]}.0)) + clamp(m, 0.004, 0.996)) / vec2(${LIPS[0]}.0, ${LIPS[1]}.0));
+  return c * (1.0 - l.a) + l;
+}
 vec4 still(vec2 p) {
   vec2 k = (p - FR.xy) / FR.zw;
   if (layers > 0.5 && inside(k)) {
@@ -298,10 +311,7 @@ vec4 still(vec2 p) {
   vec4 c = still0(p);
   if (p.y > B.y) return c;
   vec2 m = (p - M.xy) / M.zw;
-  if (mood.y > 0.004 && m.x > 0.0 && m.y > 0.0 && m.x < 1.0 && m.y < 1.0) {
-    vec4 l = texture2D(mouth, vec2(m.x, (mood.x + m.y) / 4.0)) * mood.y;
-    c = c * (1.0 - l.a) + l;
-  }
+  if (max(mood.x, mood.y) > -0.5 && inside(m)) c = mix(lips(c, m, mood.x), lips(c, m, mood.y), mood.z);
   vec2 g = (p - L.xy) / L.zw;
   if (g.x > 0.0 && g.y > 0.0 && g.x < 1.0 && g.y < 1.0) {
     vec2 at = floor(gaze), f = gaze - at;
@@ -311,33 +321,22 @@ vec4 still(vec2 p) {
   vec2 e = (p - E.xy) / E.zw;
   float lid = e.x < 0.5 ? lids.x : lids.y;
   if (lid > 0.5 && e.x > 0.0 && e.y > 0.0 && e.x < 1.0 && e.y < 1.0) {
-    vec4 l = texture2D(eyes, vec2(e.x, (lid - 1.0 + e.y) / 3.0));
+    vec4 l = texture2D(eyes, (vec2(mod(lid - 1.0, 2.0), floor((lid - 1.0) / 2.0)) + clamp(e, 0.004, 0.996)) / 2.0);
     c = c * (1.0 - l.a) + l;
   }
   return c;
 }
-/** Um quadro dos cachos desarrumados, por cima do que já está desenhado; zero é o cabelo penteado. */
-vec4 lock(vec4 c, vec2 m, float way, float n) {
-  if (n < 0.5) return c;
-  vec2 at = (vec2(n - 1.0, way) + clamp(m, 0.004, 0.996)) / vec2(8.0, 4.0);
-  return mix(c, texture2D(mess, at), texture2D(messGate, at).r);
-}
-vec4 locks(vec4 c, vec2 m, float way, float phase) {
-  float low = floor(phase), t = smoothstep(0.2, 0.8, phase - low);
-  vec4 a = lock(c, m, way, low);
-  return t < 0.01 ? a : mix(a, lock(c, m, way, min(low + 1.0, 8.0)), t);
-}
-/** Cabelo desarrumado: cada pedaço da cabeça no seu quadro, acompanhando a cabeça e por baixo da mão. */
+/** Cabelo mexido: só onde os cachos saíram do lugar, a imagem parada dá lugar a eles, por baixo da mão. */
 vec4 tousled(vec4 c, vec2 p, float front) {
-  if (mane.w < 0.5) return c;
+  if (curly < 0.5) return c;
   float a = crown.z - crest.z, co = cos(a), si = sin(a);
   vec2 q = p - crown.xy;
   q = crest.xy + vec2(co * q.x + si * q.y, co * q.y - si * q.x);
-  vec2 m = (q - vec2(1030.0, 218.0)) / vec2(348.0, 264.0);
+  vec2 m = (q - locks.xy) / locks.zw;
   if (!inside(m)) return c;
-  vec4 o = locks(c, m, mane.x, phase.x);
-  if (mane.z < 0.99) o = mix(locks(c, m, mane.y, phase.y), o, mane.z);
-  return mix(o, c, front);
+  const vec2 grid = vec2(${GRID[0]}.0, ${GRID[1]}.0);
+  float k = smoothstep(0.02, 0.55, texture2D(field, (clamp(m * grid, vec2(0.5), grid - 0.5) + vec2(0.0, ${ROWS.hair}.0)) / vec2(${FIELD[0]}.0, ${FIELD[1]}.0)).r);
+  return k < 0.004 ? c : mix(c, texture2D(mess, m), k * (1.0 - front));
 }
 /** Quanto um gesto dele cobre este ponto (com uma folga em volta): ali a roupa não deforma, para o braço ficar inteiro. */
 float cover(vec2 p, float wide) {
@@ -360,7 +359,7 @@ vec4 art(vec2 u) {
   vec2 d = vec2(0.0055 * sin(time * 0.9) * smoothstep(0.9, 1.2, Z), 0.0034 * breath * smoothstep(0.88, 1.15, Z)) * body;
   d.x += X * 0.010 * breath * exp(-pow((Z - 1.05) / 0.10, 2.0)) * body;
   float head = smoothstep(1.135, 1.20, Z) * (1.0 - smoothstep(0.14, 0.2, abs(X)));
-  float turn = 0.028 * sin(time * 0.6) + 0.010 * sin(time * 1.31);
+  float turn = 0.028 * sin(time * 0.6) + 0.010 * sin(time * 1.31) + nod;
   d += head * turn * vec2(Z - 1.15, -X);
   u -= vec2(d.x * 1057.0, -d.y * 1057.0) / ART;
   p = u * ART;
@@ -378,9 +377,10 @@ vec4 art(vec2 u) {
   vec4 c = visitor(plant(mug(paper(still(p), p), p), p), p);
   if (acting > 0.5) {
     vec2 b = (p - box.xy) / box.zw;
-    if (b.x > 0.0 && b.y > 0.0 && b.x < 1.0 && b.y < 1.0) {
-      vec2 at = (cell.xy + clamp(b, 0.003, 0.997)) * cell.zw;
-      vec4 reach = texture2D(gate, at);
+    // a beirada da folha fica de fora: ali a leitura pega o quadro vizinho e risca uma linha
+    if (b.x > 0.006 && b.y > 0.004 && b.x < 0.994 && b.y < 0.996) {
+      vec2 at = (cell.xy + b) * cell.zw;
+      vec4 reach = clamp((texture2D(gate, at) - 0.03) / 0.94, 0.0, 1.0);
       c = mix(c, crisp(action, at, grain), reach.r);
       front = veiled * reach.g;
     }
@@ -397,7 +397,7 @@ void main() {
   else gl_FragColor = 0.25 * (take(u - o) + take(u + o) + take(u + vec2(o.x, -o.y)) + take(u + vec2(-o.x, o.y)));
 }`
 
-const FIELD_UNIT = 11
+const FIELD_UNIT = 11, MESS_UNIT = 13, SHEET_UNIT = 14
 const load = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => {
   const image = new Image()
   image.onload = () => resolve(image)
@@ -407,21 +407,13 @@ const load = (src: string) => new Promise<HTMLImageElement>((resolve, reject) =>
 
 export interface DeskView { x: number; y: number; width: number; height: number }
 
-/** Pisca a cada 4,7 s, às vezes duas vezes: 0 aberto, 1 a meio caminho, 2 quase fechado, 3 fechado. */
-const LIDS = [[0.03, 1], [0.06, 2], [0.13, 3], [0.17, 2], [0.215, 1]]
+/** Pisca a cada 4,7 s, às vezes duas vezes: 0 aberto, 4 fechado. */
+const LIDS = [[0.022, 1], [0.045, 2], [0.07, 3], [0.13, 4], [0.165, 3], [0.2, 2], [0.24, 1]]
 function lidAt(time: number) {
   const since = time % 4.7
   const again = time % 9.4 > 4.7 ? since - 0.33 : -1
   const at = again >= 0 ? again : since
   return LIDS.find(([end]) => at < end)?.[1] ?? 0
-}
-
-/** Micro expressões: meio sorriso, sorriso de canto, lábios apertados e boca entreaberta. Entram e saem devagar. */
-const MOODS = [0, 3, 1, 2, 0, 1, 3, 2]
-const ease = (a: number, b: number, v: number) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t) }
-function moodAt(time: number) {
-  const at = time % 5.3
-  return { row: MOODS[Math.floor(time / 5.3) % MOODS.length], amount: ease(0.7, 1.15, at) * (1 - ease(3, 3.7, at)) }
 }
 
 /** Para onde ele olha enquanto trabalha: [horizontal, vertical, segundos]. Quase sempre para quem está na página. */
@@ -446,7 +438,7 @@ interface Run { play: Action['play']; since: number; speed: number; cue: number;
 
 export async function createDesk(
   canvas: HTMLCanvasElement,
-  sources: { zones: string; loose: string; mess: string; messGate: string; groom?: Action; plate: string; board: string; left: string; right: string; bare: string; sleeves: string; eyes: string; mouth: string; look: string; head: number[] },
+  sources: { zones: string; loose: string; curls: string; strands: () => Promise<Strands>; groom?: Action; plate: string; board: string; left: string; right: string; bare: string; sleeves: string; eyes: string; mouth: string; look: string; head: number[] },
   cancelled = () => false,
 ) {
   const [plate, board, eyes, mouth, look] = await Promise.all([sources.plate, sources.board, sources.eyes, sources.mouth, sources.look].map(load))
@@ -478,6 +470,11 @@ export async function createDesk(
   let frame = -1
   // As camadas das mãos (duas folhas, fundo e mangas) chegam depois da primeira imagem; até lá elas descansam no teclado.
   let hands: HTMLImageElement[] = []
+  // O que se mexe com o toque também chega depois.
+  let play: Play | null = null
+  let pieces: HTMLImageElement | null = null
+  let curls: HTMLImageElement | null = null
+  let pass: HairPass | null = null
 
   const upload = (unit: number, image: HTMLImageElement) => {
     gl.activeTexture(gl.TEXTURE0 + unit)
@@ -487,6 +484,15 @@ export async function createDesk(
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+  }
+  /** Volta ao desenho principal depois de desenhar os cachos. */
+  let home = () => {}
+  /** Prepara o desenho dos cachos soltos, quando a folha deles já chegou. */
+  const comb = () => {
+    if (!curls || !play?.hair) return
+    upload(SHEET_UNIT, curls)
+    pass = new HairPass(gl, play.hair, { unit: MESS_UNIT, texture: textures[MESS_UNIT] }, CURL)
+    home()
   }
   const setup = () => {
     const program = gl.createProgram()!
@@ -499,12 +505,13 @@ export async function createDesk(
     gl.bindAttribLocation(program, 0, 'a')
     gl.linkProgram(program)
     gl.useProgram(program)
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
+    const triangle = gl.createBuffer()
+    gl.bindBuffer(gl.ARRAY_BUFFER, triangle)
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
     gl.enableVertexAttribArray(0)
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
-    for (const name of ['view', 'texel', 'time', 'lids', 'leftHand', 'rightHand', 'layers', 'grain', 'fine', 'fade', 'box', 'cell', 'acting', 'mood', 'gaze', 'sway', 'crown', 'stir', 'slide', 'cup', 'cupTime', 'pot', 'keyBox', 'keyPress', 'flat_', 'arrow', 'mane', 'phase', 'crest', 'veiled', 'peeled', 'click']) uniforms[name] = gl.getUniformLocation(program, name)
-    ;['plate', 'board', 'eyes', 'action', 'gate', 'mouth', 'look', 'left', 'right', 'bare', 'sleeves', 'field', 'loose', 'mess', 'messGate'].forEach((name, unit) => {
+    for (const name of ['view', 'texel', 'time', 'lids', 'leftHand', 'rightHand', 'layers', 'grain', 'fine', 'fade', 'box', 'cell', 'acting', 'mood', 'gaze', 'sway', 'crown', 'stir', 'slide', 'cup', 'cupTime', 'pot', 'keyBox', 'keyPress', 'flat_', 'arrow', 'curly', 'locks', 'nod', 'crest', 'veiled', 'peeled', 'click']) uniforms[name] = gl.getUniformLocation(program, name)
+    ;['plate', 'board', 'eyes', 'action', 'gate', 'mouth', 'look', 'left', 'right', 'bare', 'sleeves', 'field', 'loose', 'mess'].forEach((name, unit) => {
       textures[unit] = gl.createTexture()!
       gl.uniform1i(gl.getUniformLocation(program, name), unit)
     })
@@ -520,24 +527,26 @@ export async function createDesk(
     for (const side of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, side, gl.CLAMP_TO_EDGE)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
     if (pieces) upload(FIELD_UNIT + 1, pieces)
-    curls.forEach((image, i) => upload(FIELD_UNIT + 2 + i, image))
+    textures[SHEET_UNIT] = gl.createTexture()!
+    home = () => {
+      gl.useProgram(program)
+      gl.bindBuffer(gl.ARRAY_BUFFER, triangle)
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
+    }
+    comb()
     gl.uniformMatrix3fv(uniforms.flat_, false, SCREEN_MAP)
   }
-  // O que se mexe com o toque chega depois da primeira imagem.
-  let play: Play | null = null
-  let pieces: HTMLImageElement | null = null
-  // Os cachos desarrumados e a máscara deles.
-  let curls: HTMLImageElement[] = []
   setup()
   Promise.all([load(sources.zones), load(sources.loose)]).then(([zones, sheet]) => {
     if (cancelled()) return
     pieces = sheet
     upload(FIELD_UNIT + 1, sheet)
     play = new Play(zones)
-    Promise.all([sources.mess, sources.messGate].map(load)).then(images => {
-      if (cancelled()) return
-      curls = images
-      curls.forEach((image, i) => upload(FIELD_UNIT + 2 + i, image))
+    Promise.all([load(sources.curls), sources.strands()]).then(([image, strands]) => {
+      if (cancelled() || !play) return
+      curls = image
+      play.hair = new Hair(strands)
+      comb()
     }, () => {})
   }, () => {})
   const knit = (at: Patch, row: number, bytes: Uint8Array) => {
@@ -580,7 +589,8 @@ export async function createDesk(
   let tapping = false
   /** Avisa o clique de que os dedos já soltaram as teclas. */
   let settled: (() => void) | undefined
-  const mood = { row: 0, amount: 0 }
+  const mouthing = new Mouth()
+  let nod = 0
   let supple = 1
   const gaze = { yaw: 0, pitch: 0 }
   // O cabelo chega um pouco depois da cabeça e volta como uma mola.
@@ -632,7 +642,7 @@ export async function createDesk(
         if (hands.length) poses = typist.at(time)
         // A ação parte das mãos em descanso: espera o último toque terminar.
         if (typist.idle && settled) { settled(); settled = undefined }
-        if (next && !tapping && !errand && !play?.hair.on && (next.mouse ? typist.rightFree : typist.idle)) { const { begin } = next; next = null; begin() }
+        if (next && !tapping && !errand && !play?.hair?.messy && (next.mouse ? typist.rightFree : typist.idle)) { const { begin } = next; next = null; begin() }
       }
       if (run) {
         let left = (time - run.since) * 1000 * run.speed
@@ -644,16 +654,24 @@ export async function createDesk(
       if (play) {
         play.update(time, dt)
         if (play.shirt.update(dt)) knit(SHIRT, ROWS.shirt, play.shirt.bytes)
-        const { hair } = play, comb = run && staged?.action.comb
-        if (comb) { if (comb.includes(frame)) hair.settle(dt, 5.5) }
-        else if (run && hair.on) hair.settle(dt, 34) // precisou largar tudo: não dá tempo de se pentear
-        else if (sources.groom && hair.messy && !hair.held && !run && !tapping && !errand && time - play.ruffled > 1.3) groom(sources.groom)
+        const { hair } = play, fingers = run && staged?.action.comb
+        if (hair?.on) {
+          if (fingers) { const at = fingers[frame]; if (at) hair.comb(dt, 9, at[0], at[1]); hair.comb(dt, at ? 0.9 : 0.2) }
+          else if (run) hair.comb(dt, 12) // precisou largar tudo: não dá tempo de se pentear
+          else if (hair.messy && time - play.ruffled > 1.2 && !tapping && !errand) {
+            if (sources.groom && hair.mess > 0.02) groom(sources.groom)
+            else hair.comb(dt, 1.1)
+          }
+          if (hair.update(dt)) knit({ ...SHIRT, cols: GRID[0], rows: GRID[1] }, ROWS.hair, hair.mask)
+          if (hair.on && pass) pass.draw(hair, SHEET_UNIT, home)
+        }
         if (play.paper.update(dt)) knit(MAP, ROWS.map, play.paper.bytes)
       }
-      const wish = play?.winked ? { row: 1, amount: 1 } : moodAt(time)
-      if (mood.amount < 0.02) mood.row = wish.row
-      const target = run || tapping || mood.row !== wish.row ? 0 : wish.amount
-      mood.amount += (target - mood.amount) * Math.min(1, dt * 11)
+      if (play?.winked) mouthing.cheer(time, 0.4, 'side')
+      const lips = mouthing.update(time, dt)
+      // nos gestos em que o rosto não sai do lugar, ele continua olhando, piscando e sorrindo
+      const alive = !run || !!staged?.action.alive
+      nod += ((run ? staged?.action.tilt ?? 0 : 0) - nod) * Math.min(1, dt * 3.2)
 
       const still = sources.head
       const pose = frame >= 0 ? staged?.action.head?.[frame] ?? still : still
@@ -685,8 +703,9 @@ export async function createDesk(
       }
       gl.uniform1f(uniforms.fine, (view.width / canvas.width) * ART.width < 0.85 ? 1 : 0)
       gl.uniform1f(uniforms.fade, tall ? 1 : 0)
-      gl.uniform2f(uniforms.mood, mood.row, mood.amount)
-      gl.uniform2f(uniforms.gaze, (gaze.yaw + YAW) / 5, gaze.pitch >= 0 ? 1 - gaze.pitch / UP : 1 - gaze.pitch / 7)
+      gl.uniform3f(uniforms.mood, lips[0], lips[1], lips[2])
+      gl.uniform1f(uniforms.nod, nod)
+      gl.uniform2f(uniforms.gaze, (gaze.yaw + YAW) / 2.5, gaze.pitch >= 0 ? 2 - gaze.pitch / 3 : 2 - gaze.pitch / 3.5)
       gl.uniform2f(uniforms.sway, swing(lag.x - pose[0]), swing(lag.y - pose[1]))
       gl.uniform3f(uniforms.crown, pose[0], pose[1], pose[2])
       gl.uniform1f(uniforms.acting, frame >= 0 ? 1 : 0)
@@ -696,15 +715,15 @@ export async function createDesk(
         gl.uniform4f(uniforms.cell, frame % cols, Math.floor(frame / cols), 1 / cols, 1 / rows)
         gl.uniform2f(uniforms.grain, staged.sheet.naturalWidth, staged.sheet.naturalHeight)
       }
-      const lid = !run && time > 1 ? lidAt(time) : 0
-      const [one, other] = play && !run ? play.lids() : [0, 0]
+      const lid = alive && time > 1 ? lidAt(time) : 0
+      const [one, other] = play && alive ? play.lids() : [0, 0]
       gl.uniform2f(uniforms.lids, Math.max(lid, one), Math.max(lid, other))
       // com o braço na frente do corpo, a camisa desamassa e espera o gesto acabar
       supple += ((run ? 0 : 1) - supple) * Math.min(1, dt * (run ? 14 : 5))
       gl.uniform3f(uniforms.stir, play?.shirt.awake ? supple : 0, 0, play?.paper.awake ? 1 : 0)
       const hair = play?.hair
-      gl.uniform4f(uniforms.mane, hair?.now ?? 0, hair?.before ?? 0, hair?.blend ?? 1, hair?.on && curls.length ? 1 : 0)
-      gl.uniform2f(uniforms.phase, hair?.phase ?? 0, hair?.past ?? 0)
+      gl.uniform1f(uniforms.curly, hair?.on && pass ? 1 : 0)
+      if (hair) gl.uniform4f(uniforms.locks, hair.box[0], hair.box[1], hair.box[2], hair.box[3])
       gl.uniform3f(uniforms.crest, still[0], still[1], still[2])
       gl.uniform1f(uniforms.peeled, pieces ? 1 : 0)
       gl.uniform1f(uniforms.veiled, run && staged?.action.comb ? 1 : 0)

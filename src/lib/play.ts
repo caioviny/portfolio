@@ -3,7 +3,8 @@
  * olhos piscam, o cabelo bagunça, a caneca e o vaso balançam, o papel ondula e as teclas afundam. Quem desenha é lib/desk.ts.
  */
 import zones from '../assets/capa/zonas.json'
-import { Mane, Mug, Paper, Shirt } from './fabric'
+import { Mug, Paper, Shirt } from './fabric'
+import type { Hair } from './hair'
 
 export type Zone = 'nada' | 'camisa' | 'cabelo' | 'mao-esquerda' | 'mao-direita' | 'olho-direito' | 'olho-esquerdo' | 'caneca' | 'mapa' | 'mouse' | 'teclado' | 'tela' | 'folhas' | 'vaso'
 const NAMES: Zone[] = ['nada', 'camisa', 'cabelo', 'mao-esquerda', 'mao-direita', 'olho-direito', 'olho-esquerdo', 'caneca', 'mapa', 'mouse', 'teclado', 'tela', 'folhas', 'vaso']
@@ -13,7 +14,7 @@ const CELL = 8
 const KEYS = zones.teclas as number[][]
 
 /** Piscada com um olho só: [até quando, em s, quadro da pálpebra]. */
-const WINK = [[0.045, 1], [0.09, 2], [0.27, 3], [0.33, 2], [0.4, 1]]
+const WINK = [[0.03, 1], [0.06, 2], [0.1, 3], [0.27, 4], [0.32, 3], [0.37, 2], [0.42, 1]]
 const spring = { stiff: 190, damp: 5.2 }
 
 /** Passa da tela inclinada (4 cantos, na arte) para um retângulo de 0 a 1. Matriz 3×3 em colunas. */
@@ -29,7 +30,8 @@ export const SCREEN_MAP = flatten(zones.tela)
 
 export class Play {
   readonly shirt: Shirt
-  readonly hair = new Mane()
+  /** Chega depois das outras peças. */
+  hair: Hair | null = null
   readonly paper = new Paper()
   readonly mug = new Mug(1746, 0.95, 230, 2.6)
   readonly pot = new Mug(148, 0.6, 170, 3.4)
@@ -88,7 +90,7 @@ export class Play {
   press(zone: Zone, x: number, y: number) {
     this.held = zone
     if (zone === 'camisa') this.shirt.grab(x, y)
-    else if (zone === 'cabelo') { this.hair.grab(x, y); this.ruffled = this.time }
+    else if (zone === 'cabelo') { this.hair?.grab(x, y); this.ruffled = this.time }
     else if (zone === 'mapa') this.paper.grab(x, y)
     else if (zone === 'caneca') this.mug.grab(x)
     else if (zone === 'vaso') { this.pot.grab(x); this.leaf.speed += x < 148 ? 1.2 : -1.2 }
@@ -100,7 +102,7 @@ export class Play {
   }
   drag(x: number, y: number, dt: number) {
     if (this.held === 'camisa') this.shirt.move(x, y, dt)
-    else if (this.held === 'cabelo') { this.hair.move(x, y); this.ruffled = this.time }
+    else if (this.held === 'cabelo') { this.hair?.move(x, y); this.ruffled = this.time }
     else if (this.held === 'mapa') this.paper.move(x, y, dt)
     else if (this.held === 'caneca') this.mug.move(x)
     else if (this.held === 'vaso') this.pot.move(x)
@@ -108,7 +110,7 @@ export class Play {
   }
   release() {
     if (this.held === 'cabelo') this.ruffled = this.time
-    this.shirt.release(); this.hair.release(); this.paper.release(); this.mug.release(); this.pot.release()
+    this.shirt.release(); this.hair?.release(); this.paper.release(); this.mug.release(); this.pot.release()
     this.leaf.pull = null
     this.key.down = this.click.down = false
     this.held = 'nada'
@@ -122,9 +124,8 @@ export class Play {
 
   update(time: number, dt: number) {
     this.time = time
-    this.hair.update(dt)
     // se ele não puder se pentear, os cachos assentam sozinhos
-    if (this.ruffled >= 0 && this.held !== 'cabelo' && time - this.ruffled > 14 && this.hair.messy) this.hair.settle(dt, 6)
+    if (this.ruffled >= 0 && this.held !== 'cabelo' && time - this.ruffled > 14 && this.hair?.messy) this.hair.comb(dt, 1.5)
     this.mug.update(dt)
     this.pot.update(dt)
     const { leaf } = this

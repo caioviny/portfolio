@@ -241,9 +241,11 @@ export default function InteractiveField() {
       return { x: e.clientX - rect.left, y: e.clientY - rect.top, inside: e.clientY >= rect.top && e.clientY <= rect.bottom }
     }
 
+    /** Mexendo no Caio ou nas coisas da mesa: o código do fundo fica quieto. */
+    const elsewhere = (e: PointerEvent) => e.target instanceof Element && !!e.target.closest('.is-touching')
     const onMove = (e: PointerEvent) => {
       const p = toLocal(e)
-      if (!p.inside) { target.active = false; return }
+      if (!p.inside || elsewhere(e)) { target.active = false; return }
       if (!target.active && mouse.strength < 0.05) { mouse.x = p.x; mouse.y = p.y }
       target.x = p.x
       target.y = p.y
@@ -255,7 +257,7 @@ export default function InteractiveField() {
     const onRelease = (e: PointerEvent) => { if (e.pointerType !== 'mouse') target.active = false }
     const onDown = (e: PointerEvent) => {
       const p = toLocal(e)
-      if (!p.inside || reduceMotion) return
+      if (!p.inside || reduceMotion || elsewhere(e)) return
       ripples.push({ x: p.x, y: p.y, start: performance.now(), label: SNIPPETS[snippetIndex++ % SNIPPETS.length] })
       if (ripples.length > 4) ripples.shift()
     }

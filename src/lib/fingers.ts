@@ -18,7 +18,7 @@ export function fingers(section: HTMLElement, spot: (e: { clientX: number; clien
     const zone = desk.touch?.zone(at.x, at.y) ?? 'nada'
     return desk.busy(zone) ? 'nada' : zone
   }
-  const style = (name: string) => { if (cursor !== name) section.style.cursor = cursor = name }
+  const style = (name: string) => { if (cursor !== name) { section.style.cursor = cursor = name; section.classList.toggle('is-touching', !!name) } }
   const begin = (id: number, zone: Zone, at: Spot, e: { clientX: number; clientY: number }) => {
     active = id
     last = performance.now()
@@ -36,6 +36,7 @@ export function fingers(section: HTMLElement, spot: (e: { clientX: number; clien
     if (!e.isPrimary || e.button !== 0 || (e.target as Element).closest('button, a')) return
     const at = spot(e), zone = find(at)
     if (zone === 'nada') return
+    section.classList.add('is-touching')
     if (e.pointerType === 'mouse') {
       e.preventDefault()
       begin(e.pointerId, zone, at, e)
@@ -61,6 +62,7 @@ export function fingers(section: HTMLElement, spot: (e: { clientX: number; clien
     if (touch) touch.cursor = (active === null || touch.holding === 'tela') && (e.pointerType === 'mouse' || active === e.pointerId) && touch.zone(at.x, at.y) === 'tela' ? at : null
   }
   const up = (e: PointerEvent) => {
+    if (e.pointerType !== 'mouse') section.classList.remove('is-touching')
     if (waiting?.id === e.pointerId) {
       const { zone, at, id } = waiting
       forget()

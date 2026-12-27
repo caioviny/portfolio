@@ -15,8 +15,7 @@ import mouth from '../assets/capa/boca.webp'
 import look from '../assets/capa/olhar.webp'
 import zones from '../assets/capa/zonas.png'
 import loose from '../assets/capa/camadas.webp'
-import mess from '../assets/capa/mechas.webp'
-import messGate from '../assets/capa/mechas-area.webp'
+import curls from '../assets/capa/cachos.webp'
 import heads from '../assets/capa/cabeca.json'
 import './hero.css'
 
@@ -25,12 +24,15 @@ const action = (name: string, play: Action['play'], box: number[], cols: number,
   sheet: art[`../assets/capa/acao-${name}.webp`], gate: art[`../assets/capa/acao-${name}-area.webp`], play, box, cols, rows,
   head: (heads as Record<string, unknown>)[name] as number[][] | undefined,
 })
-const WAVE = action('aceno', PLAY.wave, [608, 188, 772, 1080], 4, 4)
+const WAVE: Action = { ...action('aceno', PLAY.wave, [608, 188, 772, 1080], 4, 4), alive: true, tilt: 0.03 }
 /** Mão no mouse: só o braço, para o rosto continuar vivo. */
 const MOUSE = action('rato', PLAY.mouse, [700, 600, 500, 668], 8, 4)
-const THUMB = action('joia', PLAY.thumb, [1040, 268, 600, 1000], 5, 3)
-/** Ajeita o cabelo com a mão; a partir do quadro 9 os dedos estão nele. */
-const GROOM: Action = { ...action('cabelo', PLAY.groom, [700, 188, 680, 1080], 5, 4), comb: Array.from({ length: 9 }, (_, i) => 9 + i) }
+const THUMB: Action = { ...action('joia', PLAY.thumb, [1040, 268, 600, 1000], 5, 3), alive: true, tilt: -0.03 }
+/** Ajeita o cabelo com a mão: por onde os dedos passam em cada quadro, os cachos voltam ao lugar. */
+const GROOM: Action = {
+  ...action('cabelo', PLAY.groom, [700, 188, 680, 1080], 5, 4), alive: true, tilt: -0.02,
+  comb: { 8: [1130, 372], 9: [1140, 360], 10: [1152, 346], 11: [1166, 334], 12: [1182, 322], 13: [1200, 312], 14: [1218, 306], 15: [1236, 304], 16: [1252, 306], 17: [1266, 312] },
+}
 const ROUTINE = [
   action('cafe', PLAY.coffee, [1040, 268, 820, 1000], 5, 5),
   action('pensar', PLAY.think, [848, 268, 764, 1000], 5, 4),
@@ -193,7 +195,7 @@ export default function HeroSection() {
       }
     }
 
-    createDesk(canvas, { plate, board, left, right, bare, sleeves, eyes, mouth, look, zones, loose, mess, messGate, groom: GROOM.sheet ? GROOM : undefined, head: heads.parado }, () => gone).then(stage => {
+    createDesk(canvas, { plate, board, left, right, bare, sleeves, eyes, mouth, look, zones, loose, curls, strands: () => import('../assets/capa/cachos.json').then(m => m.default), groom: GROOM.sheet ? GROOM : undefined, head: heads.parado }, () => gone).then(stage => {
       if (gone || !stage) return
       desk = stage
       draw(0)
