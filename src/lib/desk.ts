@@ -41,7 +41,7 @@ const CURL = 1.6
  * Ações que ele faz de tempos em tempos. Cada uma tem uma folha de quadros (só do que se mexe) e uma máscara
  * que diz onde ela vale; no resto continua a imagem nítida da mesa. `play` é a lista de [quadro, duração em ms].
  */
-export interface Action { sheet: string; gate: string; box: number[]; cols: number; rows: number; play: [number, number][]; head?: HeadPath; /** onde a mão está no cabelo em cada quadro em que penteia, na arte */ comb?: Record<number, [number, number]>; /** o rosto não muda de lugar: olhar, piscada e boca continuam vivos */ alive?: boolean; /** quanto a cabeça inclina, em radianos */ tilt?: number }
+export interface Action { sheet: string; gate: string; box: number[]; cols: number; rows: number; play: [number, number][]; head?: HeadPath; /** onde a mão está no cabelo em cada quadro em que penteia, na arte */ comb?: Record<number, [number, number]>; /** o rosto não muda de lugar: olhar, piscada e boca continuam vivos */ alive?: boolean; /** quanto a cabeça inclina, em radianos */ tilt?: number; /** como ele sorri durante o gesto */ grin?: 'smile' | 'side' }
 
 const range = (from: number, to: number) => Array.from({ length: Math.abs(to - from) + 1 }, (_, i) => from + i * Math.sign(to - from || 1))
 const beat = (frames: number[], ms: number) => frames.map((frame): [number, number] => [frame, ms])
@@ -597,6 +597,7 @@ export async function createDesk(
   const lag = { x: sources.head[0], y: sources.head[1], vx: 0, vy: 0 }
 
   const start = (action: Action, cue = -1, onCue?: () => void) => new Promise<void>(done => {
+    if (action.grin) mouthing.cheer(clock, action.play.reduce((sum, [, ms]) => sum + ms, 0) / 1000 - 0.3, action.grin)
     run = { play: action.play, since: clock, speed: 1, cue, onCue, done }
   })
   /** Encurta a ação em curso: vai para o trecho de volta que passa pelo quadro atual, mais rápido. */
@@ -612,14 +613,30 @@ export async function createDesk(
   const groom = async (action: Action) => {
     if (!media.has(action)) media.set(action, fetchMedia(action))
     const loaded = await media.get(action)!.catch(() => null)
-    if (!loaded || tapping || run || errand) return
+    if (!loaded || tapping || run) return
     tapping = true
-    typist.rest(true)
-    if (!typist.idle) await new Promise<void>(free => { settled = free })
+    await free()
     stage(loaded)
     await start(action)
     if (next) stage(next.media)
     tapping = false
+  }
+  /** Larga o que estiver fazendo e volta com as mãos ao descanso. */
+  const free = async () => {
+    if (run) {
+      const { done } = run
+      const over = new Promise<void>(resolve => { run!.done = () => { done(); resolve() } })
+      hurry()
+      await over
+    }
+    typist.rest(true)
+    if (errand) {
+      const { done } = errand
+      const over = new Promise<void>(resolve => { errand!.done = () => { done(); resolve() } })
+      mouse.leave(clock, 2.6)
+      await over
+    }
+    if (!typist.idle) await new Promise<void>(over => { settled = over })
   }
 
   return {
@@ -658,7 +675,7 @@ export async function createDesk(
         if (hair?.on) {
           if (fingers) { const at = fingers[frame]; if (at) hair.comb(dt, 9, at[0], at[1]); hair.comb(dt, at ? 0.9 : 0.2) }
           else if (run) hair.comb(dt, 12) // precisou largar tudo: não dá tempo de se pentear
-          else if (hair.messy && time - play.ruffled > 1.2 && !tapping && !errand) {
+          else if (hair.messy && time - play.ruffled > 1.2 && !tapping) {
             if (sources.groom && hair.mess > 0.02) groom(sources.groom)
             else hair.comb(dt, 1.1)
           }
@@ -779,20 +796,7 @@ export async function createDesk(
       const loaded = await Promise.race([media.get(action)!.catch(() => null), new Promise<null>(late => setTimeout(late, patience, null))])
       if (!loaded || tapping) return onTouch()
       tapping = true
-      if (run) {
-        const { done } = run
-        const free = new Promise<void>(resolve => { run!.done = () => { done(); resolve() } })
-        hurry()
-        await free
-      }
-      typist.rest(true)
-      if (errand) {
-        const { done } = errand
-        const free = new Promise<void>(resolve => { errand!.done = () => { done(); resolve() } })
-        mouse.leave(clock, 2.6)
-        await free
-      }
-      if (!typist.idle) await new Promise<void>(free => { settled = free })
+      await free()
       stage(loaded)
       await start(action, action.play.findIndex(([n]) => n === 7), onTouch)
       if (next) stage(next.media)

@@ -15,7 +15,8 @@ export interface Strands {
 const FIELDS = 11, NODES = 5
 /** Grade que diz onde o cabelo saiu do lugar. */
 export const GRID = [44, 34]
-const REACH = 28 // raio do dedo, em pixels da arte
+const REACH = 28 // raio da ponta do mouse, em pixels da arte
+const WIDEST = 46 // raio máximo do dedo, para mexer só onde ele encosta
 const KICK = 250 // força do peteleco, em pixels por segundo
 const HOLD = 0.32 // segundos até o toque virar carinho que desarruma
 const MOST = 27 // quanto a ponta pode ficar fora do lugar
@@ -40,6 +41,7 @@ export class Hair {
   private mid: Float32Array
   /** Onde a ponta ficou depois de bagunçada. */
   private left: Float32Array
+  private reach = REACH
   private hand: { x: number; y: number; dx: number; dy: number; since: number } | null = null
   private time = 0
 
@@ -70,15 +72,16 @@ export class Hair {
   get messy() { return !this.hand && this.on && this.mess > 0.004 }
   get held() { return !!this.hand }
 
-  grab(x: number, y: number) {
+  grab(x: number, y: number, size = 0) {
+    const reach = this.reach = clamp(size, REACH, WIDEST)
     this.hand = { x, y, dx: 0, dy: 0, since: 0 }
     this.on = true
     // o toque dá um peteleco: os cachos dali abrem e voltam balançando
     const { curls } = this.data, { tip } = this
     for (let i = 0; i < this.count; i++) {
       const o = i * FIELDS, ex = (curls[o + 2] + curls[o + 4]) / 20 - x, ey = (curls[o + 3] + curls[o + 5]) / 20 - y, d = Math.hypot(ex, ey)
-      if (d > REACH * 1.6) continue
-      const push = KICK * Math.exp(-((d / REACH) ** 2) * 1.5) * (0.7 + 0.6 * seed(i, 1)), away = d > 0.5 ? 1 / d : 0
+      if (d > reach * 1.6) continue
+      const push = KICK * Math.exp(-((d / reach) ** 2) * 1.5) * (0.7 + 0.6 * seed(i, 1)), away = d > 0.5 ? 1 / d : 0
       tip[i * 4 + 2] += ex * away * push; tip[i * 4 + 3] += (ey * away * 0.7 - 0.45) * push
     }
   }
@@ -110,7 +113,7 @@ export class Hair {
     if (hand) hand.since += dt
     const drag = hand ? Math.hypot(hand.dx, hand.dy) : 0
     // segurando, o carinho cresce devagar em volta do dedo
-    const care = hand ? clamp((hand.since - HOLD) / 1.1, 0, 1) : 0, wide = REACH + 20 * clamp((hand ? hand.since - HOLD : 0) / 2.6, 0, 1)
+    const care = hand ? clamp((hand.since - HOLD) / 1.1, 0, 1) : 0, wide = this.reach + 20 * clamp((hand ? hand.since - HOLD : 0) / 2.6, 0, 1)
     const steps = Math.max(1, Math.round(dt * 120)), h = dt / steps
     for (let i = 0; i < count; i++) {
       const o = i * FIELDS, a = i * 4, b = i * 2
@@ -131,7 +134,7 @@ export class Hair {
             const wig = 2.2 * care * near; wishX += Math.sin(time * 5.2 + i * 1.7) * wig; wishY += Math.cos(time * 4.3 + i * 2.3) * wig * 0.7
           }
           if (drag) { left[b] += hand.dx * 0.24 * near * soft; left[b + 1] += hand.dy * 0.2 * near * soft; tip[a + 2] += hand.dx * 7 * near; tip[a + 3] += hand.dy * 7 * near }
-          const far = Math.hypot(left[b], left[b + 1]), cap = Math.min(MOST * soft, 6 + 0.55 * Math.hypot(curls[o + 4] - curls[o], curls[o + 5] - curls[o + 1]) / 10)
+          const far = Math.hypot(left[b], left[b + 1]), cap = Math.min(MOST * soft, 8 + 0.7 * Math.hypot(curls[o + 4] - curls[o], curls[o + 5] - curls[o + 1]) / 10)
           if (far > cap) { left[b] *= cap / far; left[b + 1] *= cap / far }
         }
       }

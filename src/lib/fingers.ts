@@ -5,6 +5,7 @@
 import { SOFT, type Play, type Zone } from './play'
 
 const HOLD = 110 // ms parado para o dedo segurar em vez de rolar
+const FINGER = 17 // raio da ponta do dedo, em pixels da tela
 export interface Desk { readonly touch: Play | null; busy(zone: Zone): boolean }
 type Spot = { x: number; y: number }
 
@@ -19,10 +20,11 @@ export function fingers(section: HTMLElement, spot: (e: { clientX: number; clien
     return desk.busy(zone) ? 'nada' : zone
   }
   const style = (name: string) => { if (cursor !== name) { section.style.cursor = cursor = name; section.classList.toggle('is-touching', !!name) } }
-  const begin = (id: number, zone: Zone, at: Spot, e: { clientX: number; clientY: number }) => {
+  /** `tip` é o raio da ponta do dedo na tela: ela cobre bem mais que a ponta do mouse. */
+  const begin = (id: number, zone: Zone, at: Spot, e: { clientX: number; clientY: number }, tip = 0) => {
     active = id
     last = performance.now()
-    desk.touch?.press(zone, at.x, at.y)
+    desk.touch?.press(zone, at.x, at.y, tip && spot({ clientX: e.clientX + tip, clientY: e.clientY }).x - at.x)
     touched(zone, e)
   }
   const forget = () => { if (waiting) clearTimeout(waiting.timer); waiting = null }
@@ -45,7 +47,7 @@ export function fingers(section: HTMLElement, spot: (e: { clientX: number; clien
     }
     forget()
     const { clientX, clientY, pointerId: id } = e
-    waiting = { id, zone, at, x: clientX, y: clientY, since: performance.now(), timer: window.setTimeout(() => { waiting = null; begin(id, zone, at, { clientX, clientY }) }, HOLD) }
+    waiting = { id, zone, at, x: clientX, y: clientY, since: performance.now(), timer: window.setTimeout(() => { waiting = null; begin(id, zone, at, { clientX, clientY }, FINGER) }, HOLD) }
   }
   const move = (e: PointerEvent) => {
     if (!e.isPrimary) return
@@ -66,10 +68,10 @@ export function fingers(section: HTMLElement, spot: (e: { clientX: number; clien
     if (waiting?.id === e.pointerId) {
       const { zone, at, id } = waiting
       forget()
-      if (e.type === 'pointerup') { begin(id, zone, at, e); window.setTimeout(end, 130) }
+      if (e.type === 'pointerup') { begin(id, zone, at, e, FINGER); window.setTimeout(end, 130) }
       return
     }
-    if (active === e.pointerId) { end(); if (e.pointerType === 'mouse') style('') }
+    if (active === e.pointerId) { end(); if (e.pointerType === 'mouse') move(e) }
     if (e.pointerType !== 'mouse' && desk.touch) desk.touch.cursor = null
   }
   const leave = () => { if (desk.touch) desk.touch.cursor = null; style('') }
@@ -80,7 +82,7 @@ export function fingers(section: HTMLElement, spot: (e: { clientX: number; clien
       if (dx > dy * 1.3 && dx > 3 && SOFT.includes(waiting.zone)) {
         const { id, zone, at } = waiting
         forget()
-        begin(id, zone, at, finger)
+        begin(id, zone, at, finger, FINGER)
       } else if (Math.max(dx, dy) > 7) forget() // está rolando a página
     }
     if (active !== null && e.cancelable) e.preventDefault()

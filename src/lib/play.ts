@@ -87,10 +87,10 @@ export class Play {
     return [x0, y0, x1, front]
   }
 
-  press(zone: Zone, x: number, y: number) {
+  press(zone: Zone, x: number, y: number, tip = 0) {
     this.held = zone
     if (zone === 'camisa') this.shirt.grab(x, y)
-    else if (zone === 'cabelo') { this.hair?.grab(x, y); this.ruffled = this.time }
+    else if (zone === 'cabelo') { this.hair?.grab(x, y, tip); this.ruffled = this.time }
     else if (zone === 'mapa') this.paper.grab(x, y)
     else if (zone === 'caneca') this.mug.grab(x)
     else if (zone === 'vaso') { this.pot.grab(x); this.leaf.speed += x < 148 ? 1.2 : -1.2 }

@@ -24,13 +24,13 @@ const action = (name: string, play: Action['play'], box: number[], cols: number,
   sheet: art[`../assets/capa/acao-${name}.webp`], gate: art[`../assets/capa/acao-${name}-area.webp`], play, box, cols, rows,
   head: (heads as Record<string, unknown>)[name] as number[][] | undefined,
 })
-const WAVE: Action = { ...action('aceno', PLAY.wave, [608, 188, 772, 1080], 4, 4), alive: true, tilt: 0.03 }
+const WAVE: Action = { ...action('aceno', PLAY.wave, [608, 188, 772, 1080], 4, 4), alive: true, tilt: 0.03, grin: 'smile' }
 /** Mão no mouse: só o braço, para o rosto continuar vivo. */
 const MOUSE = action('rato', PLAY.mouse, [700, 600, 500, 668], 8, 4)
-const THUMB: Action = { ...action('joia', PLAY.thumb, [1040, 268, 600, 1000], 5, 3), alive: true, tilt: -0.03 }
+const THUMB: Action = { ...action('joia', PLAY.thumb, [1040, 268, 600, 1000], 5, 3), alive: true, tilt: -0.03, grin: 'smile' }
 /** Ajeita o cabelo com a mão: por onde os dedos passam em cada quadro, os cachos voltam ao lugar. */
 const GROOM: Action = {
-  ...action('cabelo', PLAY.groom, [700, 188, 680, 1080], 5, 4), alive: true, tilt: -0.02,
+  ...action('cabelo', PLAY.groom, [700, 188, 680, 1080], 5, 4), alive: true, tilt: -0.02, grin: 'side',
   comb: { 8: [1130, 372], 9: [1140, 360], 10: [1152, 346], 11: [1166, 334], 12: [1182, 322], 13: [1200, 312], 14: [1218, 306], 15: [1236, 304], 16: [1252, 306], 17: [1266, 312] },
 }
 const ROUTINE = [
