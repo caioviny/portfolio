@@ -33,3 +33,7 @@ GNM Head, do Google (https://github.com/google/GNM), licença Apache 2.0
 
 Ajustes finos do rosto de 2022 e 2023: alvos de forma do MakeHuman (https://github.com/makehumancommunity),
 licença CC0.
+
+Corpo de 2022 a 2026: MHR (Momentum Human Rig), da Meta (https://github.com/facebookresearch/MHR), licença
+Apache 2.0 (https://www.apache.org/licenses/LICENSE-2.0). Proporções e poses foram modificadas; as roupas foram
+modeladas e simuladas para este portfólio. Do Microsoft Rocketbox ficaram os sapatos e a captura de movimento.
