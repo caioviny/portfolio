@@ -41,29 +41,26 @@ import coffee3 from '../assets/corrida/cafe-3.webp'
  * parado → saída → ciclos do passo → parada → parado. Nada é misturado por transparência.
  */
 const walk = (src: string): Sheet => ({ src, width: 576, height: 900 })
-/** Quadros parados têm resolução maior; as folhas trazem só do quadril para cima, a partir de (x, topo da fase). */
+/** Quadros parados têm resolução maior; as folhas trazem só do quadril para cima, a partir de x. */
 const PLATE_W = 900, PLATE_H = 964
-const LIVE_W = 680
+const LIVE_W = 680, LIVE_H = 614
 const LIVE_LEFT = { live: 145, coffee: 145, gesture: 40 }
-const LIVE_TOP = [180, 0, 0, 0]
-const LIVE_H = [511, 614, 614, 614]
-const half = (src: string | undefined, i: number): Sheet | undefined => (src ? { src, width: LIVE_W, height: LIVE_H[i] } : undefined)
+const half = (src: string | undefined): Sheet | undefined => (src ? { src, width: LIVE_W, height: LIVE_H } : undefined)
 const RUN = [run0, run1, run2, run3].map(walk)
 const MOVE = [move0, move1, move2, move3].map(walk)
 const STILL = [still0, still1, still2, still3].map((src): Sheet => ({ src, width: 0, height: 0 }))
 const SCENERY = [scenery0, scenery1, scenery2]
-/** Parado: respira, pisca e dá tchau; o adulto também toma café. O menino não toma. */
+/** Parado: respira, pisca e dá tchau; de 2023 em diante também toma café. */
 const LIVE = [live0, live1, live2, live3].map(half)
 const extra = import.meta.glob<string>('../assets/corrida/{gestos,volta}-*.webp', { eager: true, query: '?url', import: 'default' })
-const GESTURE = milestones.map((_, i) => half(extra[`../assets/corrida/gestos-${i}.webp`], i))
+const GESTURE = milestones.map((_, i) => half(extra[`../assets/corrida/gestos-${i}.webp`]))
 /** Saída e parada andando de volta, para a esquerda. */
 const BACK = milestones.map((_, i) => walk(extra[`../assets/corrida/volta-${i}.webp`]))
 const COFFEE = [undefined, coffee1, coffee2, coffee3].map(half)
 /** Onde a mão encosta na legenda, em metros a partir de quem anda: ao lado (computador) e no alto (celular). */
-const HAND_SIDE = [[-0.66, 1.17], [-0.8, 1.39], [-0.84, 1.47], [-0.86, 1.5]]
-const HAND_UP = [[-0.21, 1.325], [-0.22, 1.67], [-0.23, 1.75], [-0.24, 1.785]]
-/** Cabeça parada de cada fase: x e altura do centro, e raio do cabelo, em metros. */
-const CROWN = [[0.05, 1.34, 0.085], [0.06, 1.7, 0.1], [0.06, 1.7, 0.1], [0.06, 1.7, 0.1]]
+const HAND_SIDE = [-0.86, 1.5], HAND_UP = [-0.24, 1.785]
+/** Cabeça parada: x e altura do centro, e raio do cabelo, em metros. */
+const CROWN = [0.06, 1.7, 0.1]
 /** Centro do corpo dentro do quadro. */
 const BODY = 0.53
 const openProject = (id: string) => window.dispatchEvent(new CustomEvent('abrir-projeto', { detail: id }))
@@ -72,7 +69,7 @@ const RUN_FRAMES = 28
 const START_FRAMES = 10, STOP_FRAMES = 11
 /** As folhas do passo trazem só esta faixa da largura do quadro. */
 const SLICE = { from: 0.1786, size: 0.6857 }
-/** Altura do adulto e linha do chão dentro de cada quadro, em fração da altura do quadro. */
+/** Altura dele e linha do chão dentro de cada quadro, em fração da altura do quadro. Ele tem o mesmo tamanho em todas as fases. */
 const PERSON = 0.885
 const GROUND = 0.968
 const HEIGHT = 1.78
@@ -83,9 +80,6 @@ const STEP_VH = 150
 /** Momento do ciclo em que cada pé toca o chão, e quanto ele cai à frente do corpo. */
 const LANDINGS = [{ at: 0.135, z: -0.06 }, { at: 0.635, z: 0.06 }]
 const REACH = 0.33
-/** O modelo do jovem é um adulto; aqui ele aparece um pouco menor. */
-const GROWTH = [1, 0.93, 0.98, 1]
-const TALL = [1.36, 1.66, 1.74, 1.78]
 const LAST = milestones.length - 1
 const SKY = ['#F9DCC2', '#FBE8C3', '#DCE4FB', '#E0F0EC']
 const EARTH = ['#EBB48A', '#EBC67F', '#AEBDF0', '#9FCFC3']
@@ -322,18 +316,16 @@ export default function ExperienceSection() {
     }
 
     /** Quadro exato para `u` metros percorridos dentro do trecho, no sentido em que se anda. */
-    const drawPerson = (i: number, u: number, scale: number) => {
-      const dw = W * scale, dh = H * scale
+    const drawPerson = (i: number, u: number) => {
       const slot = i % 2 // na virada de idade há duas fases na tela ao mesmo tempo
-      const dx = (W - dw) / 2, dy = H * GROUND * (1 - scale)
       // o passo de volta é o mesmo, espelhado em torno do corpo
       const cell = (sheet: Sheet, n: number, mirror = facing < 0) => {
         const draw = sheets.get(sheet)
         if (!draw) return false
-        const wide = SLICE.size * dw, from = dx + SLICE.from * dw, key = `${sheet.src}#${n}`
+        const wide = SLICE.size * W, from = SLICE.from * W, key = `${sheet.src}#${n}`
         alive.draw({
           slot, key, mirror, make: pace(key, ctx => draw(ctx, n, 0, 0, sheet.width, sheet.height)),
-          place: { x: mirror ? 2 * (dx + BODY * dw) - from - wide : from, y: dy, w: wide, h: dh },
+          place: { x: mirror ? 2 * BODY * W - from - wide : from, y: 0, w: wide, h: H },
         })
         return true
       }
@@ -363,19 +355,19 @@ export default function ExperienceSection() {
       const make = plate(key, ctx => {
         if (!moment || !sheet) { pose(ctx, 0, 0, 0, PLATE_W, PLATE_H); return }
         // pernas da pose parada; do quadril para cima, o quadro da folha (as últimas linhas dele esmaecem)
-        const cut = LIVE_TOP[i] + LIVE_H[i] - 15
+        const cut = LIVE_H - 15
         ctx.save()
         ctx.beginPath()
         ctx.rect(0, cut, PLATE_W, PLATE_H - cut)
         ctx.clip()
         pose(ctx, 0, 0, 0, PLATE_W, PLATE_H)
         ctx.restore()
-        sheet(ctx, moment.frame, LIVE_LEFT[moment.sheet as 'live'], LIVE_TOP[i], LIVE_W, LIVE_H[i])
+        sheet(ctx, moment.frame, LIVE_LEFT[moment.sheet as 'live'], 0, LIVE_W, LIVE_H)
       })
       alive.draw({
-        slot, key, make, place: { x: dx, y: dy, w: dw, h: dh },
+        slot, key, make, place: { x: 0, y: 0, w: W, h: H },
         life: moment ? {
-          ground: GROUND, metres: HEIGHT / PERSON, tall: TALL[i] / GROWTH[i], crown: CROWN[i],
+          ground: GROUND, metres: HEIGHT / PERSON, tall: HEIGHT, crown: CROWN,
           time: Math.max(0, (last - aliveSince) / 1000), amount: smooth(0, 1.4, (last - aliveSince) / 1000),
         } : undefined,
       })
@@ -463,14 +455,13 @@ export default function ExperienceSection() {
       // personagem: antes e depois da virada, com um corte limpo no anel
       const u = facing > 0 ? inside : LEG - inside
       const growing = clamp((inside - LEG * 0.36) / (LEG * 0.28))
-      const size = TALL[i] + (TALL[i + 1] - TALL[i]) * smooth(0, 1, growing)
       alive.begin(W, H)
-      const paint = (k: number) => drawPerson(k, u, GROWTH[k] * (size / TALL[k]))
+      const paint = (k: number) => drawPerson(k, u)
       if (growing <= 0 || reduceMotion) paint(reduceMotion ? Math.round(position) : i)
       else if (growing >= 1) paint(i + 1)
       else {
         // anel de luz que sobe pelo corpo na virada de idade: embaixo dele já é a próxima fase
-        const foot = H * GROUND, head = foot - ((size + 0.12) / HEIGHT) * PERSON * H
+        const foot = H * GROUND, head = foot - ((HEIGHT + 0.12) / HEIGHT) * PERSON * H
         const y = foot + (head - foot) * growing
         const force = Math.min(1, growing * 8, (1 - growing) * 8)
         alive.ring(y, false, ink, force)
@@ -512,8 +503,8 @@ export default function ExperienceSection() {
       pathShown = built > 0
 
       const next = Math.round(position)
-      if (next !== shown || handFor !== w + h) {
-        const hand = (stacked ? HAND_UP : HAND_SIDE)[next]
+      if (handFor !== w + h) {
+        const hand = stacked ? HAND_UP : HAND_SIDE
         handFor = w + h
         stage.style.setProperty('--hand-x', `${runnerX + hand[0] * unit}px`)
         stage.style.setProperty('--hand-y', `${footY - hand[1] * unit}px`)
@@ -581,7 +572,7 @@ export default function ExperienceSection() {
 
         <canvas ref={pathRef} className="xp-path" aria-hidden="true" />
 
-        <div ref={runnerRef} className="xp-runner" role="img" aria-label="Caio caminhando e crescendo, de adolescente a adulto, conforme a página rola" />
+        <div ref={runnerRef} className="xp-runner" role="img" aria-label="Caio caminhando por cada fase da carreira conforme a página rola" />
 
         <div className="xp-text" data-open={open || undefined}>
           <h2 className="xp-heading">Experiência Profissional</h2>

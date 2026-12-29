@@ -77,9 +77,36 @@ def acerta(c,res):
         solto=(abs(V[:,0])<.05*esc)&(V[:,1]<ei[1])&(abs(V[:,2]-1.10/1.406*c.alt)<.05*esc)&(xm<.40)&(y_>.76); 
         # vista dos botões: a peça de trás e a borda da frente ficam no mesmo plano, sem degrau
         zc=1.10/1.406*c.alt; perto=(np.abs(V[:,0])<.045*esc)&(V[:,1]<ei[1])&(np.abs(V[:,2]-zc)<.050*esc)&~solto&(np.abs(x_-.5)<.08)&(y_>.50)&(y_<.70); f_=lambda P:np.c_[np.ones(len(P)),P[:,0],P[:,2]-zc,P[:,0]**2,(P[:,2]-zc)**2,P[:,0]*(P[:,2]-zc)]; cf=np.linalg.lstsq(f_(V[perto]),V[perto,1],rcond=None)[0]; mk=np.clip((.030*esc-np.hypot(V[:,0],V[:,2]-zc))/(.010*esc),0,1)*(perto|solto); V[:,1]=V[:,1]*(1-mk)+(f_(V)@cf+.0003*solto)*mk; print('retalho',int(solto.sum()))
+        # a borda da frente vai até a linha dos botões: sem a mordida no tecido abaixo do primeiro botão
+        k_=c.alt/1.78; zz=V[:,2]/k_; xb=np.interp(zz,[1.3515,1.3600,1.3630,1.3710,1.3770,1.3830,1.3880,1.3910,1.3960],[-.0117,-.0140,-.0170,-.0170,-.0155,-.0120,-.0075,-.0008,.0012])*k_; xp=np.interp(zz,[1.3515,1.3620,1.3690,1.3790,1.3880,1.3960],[-.0098,-.0058,-.0040,-.0004,.0020,.0042])*k_
+        esq=(V[:,1]<ei[1])&(xm>.31)&(y_>.50)&(y_<.70)&(V[:,0]<=xb+.0012*k_)&(V[:,0]>-.075*k_)&(zz>1.3515)&(zz<1.3960); pk=np.clip(1-(xb-V[:,0])/(.052*k_),0,1); dx=(xp-xb)*pk*pk*(3-2*pk)*esq; V[:,0]+=dx; pu=np.clip(dx/(.002*k_),0,1); V[:,1]=V[:,1]*(1-pu)+(f_(V)@cf+.0007)*pu; V[:,1]+=.0045*k_*solto; print('vista',int(esq.sum()),'maior passo mm',round(dx.max()*1000,1))
         # colarinho na medida do pescoço dele
         nk=c.P1['Neck']; t=np.clip((V[:,2]-(nk[2]-.030*esc))/(.045*esc),0,1); t=t*t*(3-2*t); r=np.linalg.norm(V[:,:2]-nk[:2],axis=1); t*=np.clip((.125*esc-r)/(.03*esc),0,1); V[:,:2]-=(V[:,:2]-nk[:2])*(t*float(os.environ.get('COLAR','.17')))[:,None]
     grava(); me.set_sharp_from_angle(angle=float(os.environ.get('VINCO','.96')))
+    if q=='08':
+        # vista: tira fina por cima do encontro das duas frentes, na mesma cor, sem fresta nem mordida
+        fr=np.where((V[:,1]<ei[1])&(np.abs(V[:,2]-zc)<.09)&(np.abs(V[:,0])<.07)&(xm>.31)&(y_>.50)&(y_<.70)&~solto)[0]
+        zg=np.linspace(1.3400,1.4105,22)*k_; xg=np.interp(zg/k_,[1.3400,1.3530,1.3620,1.3690,1.3790,1.3880,1.3970,1.4120],[-.0122,-.0106,-.0088,-.0070,-.0038,-.0008,.0020,.0076])*k_; ab=np.clip((zg/k_-1.3400)/.022,0,1)[:,None]; de=np.linspace(-.0090,.0030,6)*k_
+        PT=np.array([(x+d*a_[0],0,z) for x,z,a_ in zip(xg,zg,ab) for d in de])
+        FS=[tuple(p_.vertices) for p_ in me.polygons]; so_=set(np.where(solto)[0].tolist()); bf=BVHTree.FromPolygons([tuple(map(float,v)) for v in V],[f for f in FS if f[0] not in so_]); alt_y=lambda x,z:next((h[0][1] for h in [bf.ray_cast((float(x),-1.,float(z)),(0,1,0))] if h[0]),np.nan)
+        # rente ao tecido dos dois lados: a altura vem da própria camisa em cada borda
+        Y_=np.zeros((22,6)); Yl=np.array([alt_y(PT[r_*6,0]-.0015*k_,PT[r_*6,2]) for r_ in range(22)]); Yr=np.array([alt_y(PT[r_*6+5,0]+.0010*k_,PT[r_*6+5,2]) for r_ in range(22)])
+        for Q_ in(Yl,Yr):
+            for _ in range(5): Q_[1:-1]=(Q_[:-2]+2*Q_[1:-1]+Q_[2:])/4
+        for r_ in range(22): Y_[r_]=np.interp(np.arange(6),[0,5],[Yl[r_],Yr[r_]])
+        Y0_=np.array([alt_y(*p[[0,2]]) for p in PT]).reshape(22,6); Y0_=np.where(np.isnan(Y0_),Y_,Y0_); P_=np.pad(np.minimum(Y0_,Y_),1,mode='edge'); Y_=np.min([P_[1+a_:23+a_,1+b_:7+b_] for a_ in(-1,0,1) for b_ in(-1,0,1)],0); P_=np.pad(Y_,1,mode='edge'); Y_=np.mean([P_[1+a_:23+a_,1+b_:7+b_] for a_ in(-1,0,1) for b_ in(-1,0,1)],0); Y_[:,0]=Y_[:,0]*.35+Yl*.65; Y_[:,5]=Y_[:,5]*.35+Yr*.65
+        print('vista y',Yl.round(4)[::5],Yr.round(4)[::5]); PT[:,1]=Y_.ravel()-.0004*k_
+        mf=bpy.data.meshes.new('forro'); mf.from_pydata([tuple(map(float,v)) for v in PT],[],[(r_*6+i,r_*6+i+1,r_*6+i+7,r_*6+i+6) for r_ in range(21) for i in range(5)]); fo=bpy.data.objects.new('forro',mf); bpy.context.scene.collection.objects.link(fo); [setattr(p_,'use_smooth',True) for p_ in mf.polygons]
+        lm=np.array([me.polygons[i].material_index for i in range(len(me.polygons))]); prim=next(p_ for p_ in me.polygons if p_.vertices[0] in set(fr.tolist())); mf.materials.append(me.materials[prim.material_index]); ul=mf.uv_layers.new(name=me.uv_layers.active.name); gn={g_.index:g_.name for g_ in ob.vertex_groups}; gp={}; uvp=[]
+        for j,p in enumerate(PT):
+            q8=fr[np.argsort(np.linalg.norm(V[fr]-p,axis=1))[:6]]; al=fr[np.argmin(np.linalg.norm(V[fr]-(p+np.array([-.020*k_,0,-.012*k_])),axis=1))]; uvp.append((x_[al],1-y_[al])); ac={}
+            for v in q8:
+                for g_ in me.vertices[v].groups: ac[gn[g_.group]]=ac.get(gn[g_.group],0)+g_.weight/6
+            for nome_,w_ in ac.items():
+                if nome_ not in gp: gp[nome_]=fo.vertex_groups.new(name=nome_)
+                gp[nome_].add([j],w_,'REPLACE')
+        for l_ in mf.loops: ul.data[l_.index].uv=uvp[l_.vertex_index]
+        md=fo.modifiers.new('esq','ARMATURE'); md.object=c.arm; c.extras=[fo]
     if q in('14','06'):
         cos=(xm<.302)&(y_<.034)&(y_>.006); z=(np.percentile(V[cos,2],3)+np.percentile(V[cos,2],97))/2; alt=.036; cc=cal|cos; ct=np.array([(V[cos,i].min()+V[cos,i].max())/2 for i in(0,1)]); NA_=120; th=np.linspace(0,2*np.pi,NA_,endpoint=False); dire=np.stack([np.sin(th),-np.cos(th)],1)
         def raio(z_):
