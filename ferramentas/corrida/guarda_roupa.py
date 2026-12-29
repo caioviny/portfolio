@@ -19,6 +19,8 @@ def regioes(a,yy,xx,quem):
         pele=(yy>.71)&((xx<.262)|(xx>.738))&(r>b+.12)&(lum>.3); cal=lado&(yy<.468)&~((b>r*1.12)&(lum>.33)); cam=(b>r*1.10)&(lum>.25)&~cal&(yy<.93); tee=(yy>.878)&(abs(xx-.5)<.10)&(b<r*1.17)&(lum>.3); cam&=~tee; sap=(yy>.70)&~pele&~cam&~tee&~fundo&(abs(xx-.5)>.10); return dict(pele=pele,calca=cal,camisa=cam,tee=tee,sapato=sap)
     if quem=='14':
         pele=(yy>.835)&((xx<.262)|(xx>.738))&(r>b+.12)&(lum>.3); cin=lado&(yy<.034); cal=lado&(yy>=.034)&(yy<.462)&(r>b+.04); cal=lado&(yy>=.034)&(yy<.462)&((r>b+.04)|(yy<.42)|(xm<.02)); sp=pe&~pele&(r>g+.012); cam=(sat<.14)&(lum>.10)&~pele&~cal&~sp&(yy>.14)&(yy<.90)&~((yy>.72)&(xm>.225)&(xm<.30)&(r>g+.01))&~((yy>.862)&(xm<.32)); return dict(pele=pele,cinto=cin,calca=cal,camisa=cam,sapato=sp)
+    if quem=='06':
+        cam=(sat<.075)&(lum>.24)&(yy<.845)&(xm>=0); cal=lado&(yy>.018)&(yy<.468)&~cam; pele=(yy>.835)&(xm<.262)&(r>b+.10)&(lum>.25); return dict(pele=pele,calca=cal,camisa=cam)
     if quem=='07':
         pele=(yy>.835)&((xx<.262)|(xx>.738))&(r>b+.12)&(lum>.3); cin=lado&(yy<.032); cal=lado&(yy<.468)&~cin&((xx<.285)|(xx>.72))&((yy<.425)|(b>r*1.25)); qu=(r>b*1.45)&(r>.16)&~pele&~cin&~cal&~pe&(xm>.255); qu=limpa(qu,11); sp=pe&~pele&~qu&((yy>.862)|(r>g+.015)); bl=(lum>.03)&~cal&~cin&~pele&~qu&~sp&(xm>=0)&~((yy>.835)&(xm<.30)); return dict(pele=pele,cinto=cin,calca=cal,camisa=qu,paleto=bl,sapato=sp)
 def sem_fivela(o,xx,yy):
@@ -35,6 +37,7 @@ def veste(p,quem,cores,pele,extra=None):
         co=hexa(cores['camisa'][0]); z=suave((abs(xx-.5)<.045)&(yy>.445)&(yy<.566)&(a.max(-1)<.45)&~R['tee'],2.)[...,None]; o=o*(1-z)+co*np.where(yy<.475,.55,.9)[...,None]*z
         z=suave((xm_(xx)>.300)&(xm_(xx)<.350)&(yy>.790)&(yy<.850),1.5)[...,None]; o=o*(1-z)+co*.94*z
         z=suave((yy>.838)&(yy<.866)&(abs(xx-.5)<.075)&~R['tee'],3.)[...,None]; o=o*(1-z)+np.minimum(o*1.9,1)*z
+    if quem=='06': o=sem_fivela(o,xx,yy)
     if quem=='14': o=sem_fivela(o,xx,yy); z=suave((abs(xx-.5)<.03)&(yy>.52)&(yy<.575)&(a.max(-1)<.05),2.)[...,None]; o=o*(1-z)+hexa('#C8CDD4')*z
     m=R['pele'].astype(float); src=(L*m[...,None]).sum((0,1))/max(1,m.sum()); k=suave(m,2.5)[...,None]; o=o*(1-k)+L*(np.asarray(pele)/src)*k
     out=f'/tmp/veste_{quem}_{hashlib.md5(repr(cores).encode()).hexdigest()[:6]}.png'; PI.fromarray((srgb(o)*255).astype('uint8')).save(out)
@@ -42,11 +45,12 @@ def veste(p,quem,cores,pele,extra=None):
     return out
 LOOK={0:('08',{'camisa':('#A9C6E6',.9),'calca':('#1D2638',.8),'tee':('#E9ECEF',.6)}),
       1:('14',{'camisa':('#D2D7DE',.75),'calca':('#A08660',.85),'sapato':('x.62,.56,.52',1),'cinto':('x1,1,1',1)}),
-      2:('07',{'paleto':('#141F38',(.8,1.25)),'camisa':('#D2D7DE',.55),'calca':('~#33363E',.5),'cinto':('x.6,.55,.55',1),'sapato':('x.17,.19,.21',1)})}
+      2:('06',{'camisa':('#1E3F7A',.85),'calca':('~#2B2D34',.45)}),
+      22:('07',{'paleto':('#141F38',(.8,1.25)),'camisa':('#D2D7DE',.55),'calca':('~#33363E',.5),'cinto':('x.6,.55,.55',1),'sapato':('x.17,.19,.21',1)})}
 def alisa_normal(p,quem):
-    if quem!='14': return p
-    a=np.asarray(PI.open(p).convert('RGB')).copy(); h,w,_=a.shape; yy,xx=np.mgrid[0:h,0:w]; m=suave((yy/h<.050)&(xm_(xx/w)<.305),4.)[...,None]; o=a*(1-m)+np.array([127,127,255])*m; out='/tmp/normal_14.png'; PI.fromarray(o.astype('uint8')).save(out); return out
-CORPO={'08':'Adults/Male_Adult_08','14':'Adults/Male_Adult_14','07':'Adults/Male_Adult_07'}
+    if quem not in('14','06'): return p
+    a=np.asarray(PI.open(p).convert('RGB')).copy(); h,w,_=a.shape; yy,xx=np.mgrid[0:h,0:w]; m=suave((yy/h<.050)&(xm_(xx/w)<.305),4.)[...,None]; o=a*(1-m)+np.array([127,127,255])*m; out=f'/tmp/normal_{quem}.png'; PI.fromarray(o.astype('uint8')).save(out); return out
+CORPO={'08':'Adults/Male_Adult_08','14':'Adults/Male_Adult_14','07':'Adults/Male_Adult_07','06':'Professions/Business_Male_06'}
 def acerta(c,res):
     """depois de o corpo ser refeito: a calça some por baixo da barra da camisa e o cinto ganha fivela de metal"""
     import bpy; from mathutils import Matrix, Vector
@@ -70,11 +74,13 @@ def acerta(c,res):
     if q=='08':
         for sd in 'LR':
             a_,b_=c.P1[f'{sd} Forearm'],c.P1[f'{sd} Hand']; e=(b_-a_)/np.linalg.norm(b_-a_); pb_=(xm<.262)&(y_>.7288)&(y_<.80)&((V[:,0]>0)==(a_[0]>0)); d=V-a_; ax=np.outer(d@e,e); ra=d-ax; k_=np.clip((.785-y_)/.035,0,1)*pb_; V-=ra/(np.linalg.norm(ra,axis=1)[:,None]+1e-6)*(k_*.0075*esc)[:,None]
-        solto=(abs(V[:,0])<.05*esc)&(V[:,1]<ei[1])&(abs(V[:,2]-1.10/1.406*c.alt)<.05*esc)&(xm<.40)&(y_>.76); V[solto,1]+=.0015*esc; print('retalho',int(solto.sum()))
+        solto=(abs(V[:,0])<.05*esc)&(V[:,1]<ei[1])&(abs(V[:,2]-1.10/1.406*c.alt)<.05*esc)&(xm<.40)&(y_>.76); 
+        # vista dos botões: a peça de trás e a borda da frente ficam no mesmo plano, sem degrau
+        zc=1.10/1.406*c.alt; perto=(np.abs(V[:,0])<.045*esc)&(V[:,1]<ei[1])&(np.abs(V[:,2]-zc)<.050*esc)&~solto&(np.abs(x_-.5)<.08)&(y_>.50)&(y_<.70); f_=lambda P:np.c_[np.ones(len(P)),P[:,0],P[:,2]-zc,P[:,0]**2,(P[:,2]-zc)**2,P[:,0]*(P[:,2]-zc)]; cf=np.linalg.lstsq(f_(V[perto]),V[perto,1],rcond=None)[0]; mk=np.clip((.030*esc-np.hypot(V[:,0],V[:,2]-zc))/(.010*esc),0,1)*(perto|solto); V[:,1]=V[:,1]*(1-mk)+(f_(V)@cf+.0003*solto)*mk; print('retalho',int(solto.sum()))
         # colarinho na medida do pescoço dele
         nk=c.P1['Neck']; t=np.clip((V[:,2]-(nk[2]-.030*esc))/(.045*esc),0,1); t=t*t*(3-2*t); r=np.linalg.norm(V[:,:2]-nk[:2],axis=1); t*=np.clip((.125*esc-r)/(.03*esc),0,1); V[:,:2]-=(V[:,:2]-nk[:2])*(t*float(os.environ.get('COLAR','.17')))[:,None]
     grava(); me.set_sharp_from_angle(angle=float(os.environ.get('VINCO','.96')))
-    if q=='14':
+    if q in('14','06'):
         cos=(xm<.302)&(y_<.034)&(y_>.006); z=(np.percentile(V[cos,2],3)+np.percentile(V[cos,2],97))/2; alt=.036; cc=cal|cos; ct=np.array([(V[cos,i].min()+V[cos,i].max())/2 for i in(0,1)]); NA_=120; th=np.linspace(0,2*np.pi,NA_,endpoint=False); dire=np.stack([np.sin(th),-np.cos(th)],1)
         def raio(z_):
             fx=cc&(abs(V[:,2]-z_)<.013); d=V[fx,:2]-ct; an=np.arctan2(d[:,0],-d[:,1]); rr=np.linalg.norm(d,axis=1); R=np.array([np.percentile(rr[np.abs((an-t+np.pi)%(2*np.pi)-np.pi)<.11],88) if (np.abs((an-t+np.pi)%(2*np.pi)-np.pi)<.11).any() else np.nan for t in th]); ok=~np.isnan(R); R=np.interp(th,th[ok],R[ok],period=2*np.pi)
@@ -85,7 +91,7 @@ def acerta(c,res):
             u_=dz/(alt/2); Rz=np.where(u_<0,Rm+(Rb-Rm)*-u_,Rm+(Rt-Rm)*u_); per.append(np.c_[ct+dire*(Rz+of)[:,None],np.full(NA_,z+dz)])
         VB=np.concatenate(per); k=len(per); FB=[(j*NA_+i,j*NA_+(i+1)%NA_,(j+1)*NA_+(i+1)%NA_,(j+1)*NA_+i) for j in range(k-1) for i in range(NA_)]
         mb=bpy.data.meshes.new('cinto'); mb.from_pydata([tuple(v) for v in VB],[],FB); mb.update(); cb=bpy.data.objects.new('cinto',mb); bpy.context.scene.collection.objects.link(cb); [setattr(p_,'use_smooth',True) for p_ in mb.polygons]
-        mt=bpy.data.materials.new('couro'); mt.use_nodes=True; bs=mt.node_tree.nodes['Principled BSDF']; bs.inputs['Base Color'].default_value=(.052,.022,.012,1); bs.inputs['Roughness'].default_value=.42; bs.inputs['Specular IOR Level'].default_value=.4; ns=mt.node_tree.nodes.new('ShaderNodeTexNoise'); ns.inputs['Scale'].default_value=900; bu=mt.node_tree.nodes.new('ShaderNodeBump'); bu.inputs['Strength'].default_value=.12; bu.inputs['Distance'].default_value=.0006; mt.node_tree.links.new(ns.outputs[0],bu.inputs['Height']); mt.node_tree.links.new(bu.outputs[0],bs.inputs['Normal']); mb.materials.append(mt)
+        mt=bpy.data.materials.new('couro'); mt.use_nodes=True; bs=mt.node_tree.nodes['Principled BSDF']; bs.inputs['Base Color'].default_value=(.052,.022,.012,1) if q=='14' else (.010,.010,.012,1); bs.inputs['Roughness'].default_value=.42; bs.inputs['Specular IOR Level'].default_value=.4; ns=mt.node_tree.nodes.new('ShaderNodeTexNoise'); ns.inputs['Scale'].default_value=900; bu=mt.node_tree.nodes.new('ShaderNodeBump'); bu.inputs['Strength'].default_value=.12; bu.inputs['Distance'].default_value=.0006; mt.node_tree.links.new(ns.outputs[0],bu.inputs['Height']); mt.node_tree.links.new(bu.outputs[0],bs.inputs['Normal']); mb.materials.append(mt)
         gn={g_.index:g_.name for g_ in ob.vertex_groups}; ix=np.where(cc)[0]; gp={}
         for j in range(NA_):
             p=np.r_[ct+dire[j]*R0[j],z]; q8=ix[np.argsort(np.linalg.norm(V[ix]-p,axis=1))[:8]]; ac={}
@@ -94,17 +100,19 @@ def acerta(c,res):
             for nome_,w_ in ac.items():
                 gg=gp.setdefault(nome_,cb.vertex_groups.new(name=nome_) if nome_ not in gp else gp[nome_]); gg.add([j+NA_*t for t in range(k)],w_,'REPLACE')
         md=cb.modifiers.new('esq','ARMATURE'); md.object=c.arm; y=float((ct+dire[0]*(R0[0]+.0052))[1]); print('cinto',round(float(z),3),'raio',R0.min().round(3),R0.max().round(3))
-        # camiseta branca no decote
-        ce=(abs(V[:,0])<.012)&(V[:,1]<c.P1['Neck'][1]-.02)&(y_>.50)&(y_<.66)&(abs(x_-.5)<.05); vb=V[ce]; vb=vb[vb[:,2].argmax()]; vt=V[ce&(V[:,2]<vb[2]-.05)&(V[:,2]>vb[2]-.10)]; sl=(vb[1]-vt[:,1].mean())/max(.01,vb[2]-vt[:,2].mean()); print('decote',vb.round(3),'inclina',round(float(sl),2))
-        G_=[(x0,vb[1]+.010+x0*x0*6+max(0,z0)*min(1.,max(.2,sl)),vb[2]+z0+(z0+.05)/.095*x0*x0*9) for z0 in np.linspace(-.05,.020,9) for x0 in np.linspace(-.035,.035,9)]; mc=bpy.data.meshes.new('camiseta'); mc.from_pydata([tuple(map(float,v)) for v in G_],[],[(r_*9+i,r_*9+i+1,r_*9+i+10,r_*9+i+9) for r_ in range(8) for i in range(8)]); co_=bpy.data.objects.new('camiseta',mc); bpy.context.scene.collection.objects.link(co_); [setattr(p_,'use_smooth',True) for p_ in mc.polygons]; mw=bpy.data.materials.new('malha'); mw.use_nodes=True; mw.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value=(.62,.64,.67,1); mw.node_tree.nodes['Principled BSDF'].inputs['Roughness'].default_value=.95; mc.materials.append(mw)
+        co_=None
+        if q=='14':
+            # camiseta branca no decote
+            ce=(abs(V[:,0])<.012)&(V[:,1]<c.P1['Neck'][1]-.02)&(y_>.50)&(y_<.66)&(abs(x_-.5)<.05); vb=V[ce]; vb=vb[vb[:,2].argmax()]; vt=V[ce&(V[:,2]<vb[2]-.05)&(V[:,2]>vb[2]-.10)]; sl=(vb[1]-vt[:,1].mean())/max(.01,vb[2]-vt[:,2].mean()); print('decote',vb.round(3),'inclina',round(float(sl),2))
+            G_=[(x0,vb[1]+.010+x0*x0*6+max(0,z0)*min(1.,max(.2,sl)),vb[2]+z0+(z0+.05)/.095*x0*x0*9) for z0 in np.linspace(-.05,.020,9) for x0 in np.linspace(-.035,.035,9)]; mc=bpy.data.meshes.new('camiseta'); mc.from_pydata([tuple(map(float,v)) for v in G_],[],[(r_*9+i,r_*9+i+1,r_*9+i+10,r_*9+i+9) for r_ in range(8) for i in range(8)]); co_=bpy.data.objects.new('camiseta',mc); bpy.context.scene.collection.objects.link(co_); [setattr(p_,'use_smooth',True) for p_ in mc.polygons]; mw=bpy.data.materials.new('malha'); mw.use_nodes=True; mw.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value=(.62,.64,.67,1); mw.node_tree.nodes['Principled BSDF'].inputs['Roughness'].default_value=.95; mc.materials.append(mw)
         m=bpy.data.materials.new('metal'); m.use_nodes=True; b=m.node_tree.nodes['Principled BSDF']; b.inputs['Base Color'].default_value=(.42,.40,.37,1); b.inputs['Metallic'].default_value=1; b.inputs['Roughness'].default_value=.32
         L=[]; hw,hh,e=.0235,.0215,.0040
         for cx,cz,sx,sz in((0,hh-e/2,hw,e/2),(0,-hh+e/2,hw,e/2),(-hw+e/2,0,e/2,hh),(hw-e/2,0,e/2,hh),(.006,0,hw*.62,.0013)):
             bpy.ops.mesh.primitive_cube_add(size=2,location=(cx,y-.0018,z+cz)); o=bpy.context.object; o.scale=(sx,.0022,sz); bpy.ops.object.transform_apply(location=False,rotation=False,scale=True); bv=o.modifiers.new('b','BEVEL'); bv.width=.0012; bv.segments=3; o.data.materials.append(m); [setattr(p_,'use_smooth',True) for p_ in o.data.polygons]; L.append(o)
         pb=next(b for b in c.arm.pose.bones if b.name.split(' ',1)[-1]=='Pelvis'); bpy.context.view_layer.update()
         s2=next(b for b in c.arm.pose.bones if b.name.split(' ',1)[-1]=='Spine2')
-        for o,osso in [(o,pb) for o in L]+[(co_,s2)]: w=o.matrix_world.copy(); o.parent=c.arm; o.parent_type='BONE'; o.parent_bone=osso.name; bpy.context.view_layer.update(); o.matrix_world=w
-        bpy.context.view_layer.update(); c.extras=L+[cb,co_]
+        for o,osso in [(o,pb) for o in L]+([(co_,s2)] if co_ else []): w=o.matrix_world.copy(); o.parent=c.arm; o.parent_type='BONE'; o.parent_bone=osso.name; bpy.context.view_layer.update(); o.matrix_world=w
+        bpy.context.view_layer.update(); c.extras=L+[cb]+([co_] if co_ else [])
 if __name__=='__main__':
     import glob; R_='/home/claude/rocketbox/Assets/Avatars/'; T=[.235,.108,.055]; O=PI.new('RGB',(2700,1800))
     for i in range(3):

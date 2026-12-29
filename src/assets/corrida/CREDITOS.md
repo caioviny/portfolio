@@ -30,3 +30,6 @@ SOFTWARE.
 Rosto da capa (src/assets/capa) e da corrida: modelado a partir de fotos e vídeos do próprio Caio sobre a malha
 GNM Head, do Google (https://github.com/google/GNM), licença Apache 2.0
 (https://www.apache.org/licenses/LICENSE-2.0). Forma, pele, cabelo, barba e expressões foram modificados.
+
+Proporções do rosto de 2022 e ajustes finos do de 2023: alvos de forma do MakeHuman (https://github.com/makehumancommunity),
+licença CC0.
