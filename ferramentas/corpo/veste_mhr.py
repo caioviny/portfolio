@@ -89,11 +89,31 @@ class Roupa:
         be=max((l for l in Lb if V[l][:,2].mean()<1.),key=len); d=cKDTree(V[be]).query(V)[0]; atr(o,'barra',d-.012 if s.solta else np.ones(len(V)))
         mcal=pano('calca',hx(L['calca']),.9,(('lado',.0022),('bolso',.0024),('braguilha',.0020)),.05); o=s.calca=ve.malha('calca',Ps,s.pF); o.data.materials.append(mcal); s.obs.append(o); molde(o,s.pV); atr(o,'dobra',np.zeros(len(s.pV))); s.vp=Viz(s.pF,len(s.pV)); px,py,pz=s.pV.T; pax=np.abs(px); xc=np.interp(pz,[0,.45,.85,1.],[.19,.142,.09,.09])
         atr(o,'lado',np.where((pax>xc+.02)&(pz<CINT-.015),py-np.interp(pz,[0,.45,.85],[.045,.02,.0]),1)); atr(o,'bolso',np.where((py<-.0)&(pz>.83)&(pz<CINT-.018),((pax-.100)*.92-(CINT-.018-pz)*.36),1)); atr(o,'braguilha',np.where((py<0)&(pz>.845)&(pz<CINT-.015),np.where(pz>.875,px-.030,np.where(px>.004,np.hypot(px,(pz-.875))-.030,.03)),1))
-        s.nc,s.np_=normais(Vs,s.cF),normais(Ps,s.pF); s.dc=Desce(s.cV,Preso(s.cV).W); s.db=Desce(B0,C.W); s.tr=np.where((C.grupo('neck','spine','clavicle','uparm')>.4)&(C.grupo('head','jaw')<.3)&(B0[:,2]>1.25))[0]; s.lw=lambda Q,h:(lambda d,i:((1/(d+.004)**2)*h[i]).sum(1)/(1/(d+.004)**2).sum(1))(*cKDTree(Vs).query(Q,k=8))
+        s.nc,s.np_=normais(Vs,s.cF),normais(Ps,s.pF); s.dc=Desce(s.cV,Preso(s.cV).W); s.db=Desce(B0,C.W); s.monta_atleta(Vs,Ps); s.tr=np.where((C.grupo('neck','spine','clavicle','uparm')>.4)&(C.grupo('head','jaw')<.3)&(B0[:,2]>1.25))[0]; s.lw=lambda Q,h:(lambda d,i:((1/(d+.004)**2)*h[i]).sum(1)/(1/(d+.004)**2).sum(1))(*cKDTree(Vs).query(Q,k=8))
         s.pele(fase,tom); s.colarinho(Vs,Lb,L); s.vista(Vs,L); s.punhos(Vs,Lb,L)
         if not s.solta: s.cinto(Ps,L)
         s.sapatos(c,L)
         F=M.F[((B0[M.F][:,:,2]>.028)&(B0[M.F][:,:,2]<.33)).all(1)]; us=np.unique(F); mp=np.full(len(B0),-1); mp[us]=np.arange(len(us)); s.im=us; o=s.omeia=ve.malha('meia',C.corpo(S0)[0][us],mp[F]); o.data.materials.append(simples('meia_m',(.012,.012,.014) if fase!=1 else (.045,.028,.018),.95,0,.1)); s.obs.append(o)
+    def monta_atleta(s,Vs,Ps):
+        import scipy.sparse as sp, atleta as at; pc=Preso(s.cV); br=lambda W:W[:,BR_].sum(1); BC=s.db(C.corpo(S0)[0],S0); PT=at.peito(BC,C.W,br(C.W),M.F); s.ac_=at.Atleta(s.dc(Vs,S0),pc.W,br(pc.W),S0,PT); s.ab_=at.Atleta(BC,C.W,br(C.W),S0,PT,2,1e-5); pp=Preso(s.pV); s.ap_=at.Atleta(Ps,pp.W,br(pp.W),S0); s.at=at; s.Vs_=Vs
+        F=s.cF; n=len(s.cV); i=np.concatenate([F[:,k] for k in range(F.shape[1])]); j=np.concatenate([F[:,(k+1)%F.shape[1]] for k in range(F.shape[1])]); G=sp.coo_matrix((np.ones(2*len(i)),(np.r_[i,j],np.r_[j,i])),(n,n)).tocsr(); G.data[:]=1; s.viz=sp.diags(1/np.maximum(np.asarray(G.sum(1)).ravel(),1))@G
+        z=s.dc(Vs,S0)[:,2]; s.wt=(1-np.clip(br(pc.W)*1.6-.05,0,1))*ss(1.43,1.33,z); s.kt=.42-.24*ss(1.14,1.05,z); s.ft=.0085-.0030*ss(1.12,1.04,z); Z_=s.dc(Vs,S0); s.wp=.85*(1-np.clip(br(pc.W)*1.15-.05,0,1))*np.exp(-((z-1.31)/.11)**4)*ss(.03,-.03,Z_[:,1])*ss(.012,.035,np.abs(Z_[:,0])); s.wq=np.clip(s.wp*1.1,0,1)*ss(1.435,1.395,z); s.wb=(1-np.clip(br(pc.W)*1.6-.05,0,1))*ss(1.075,1.025,s.cV[:,2]); s.tb=np.where((br(C.W)<.3)&(B0[:,2]>.85)&(B0[:,2]<1.50))[0]
+    def passa(s,V,n=22):
+        S=V
+        for _ in range(n): S=S+(s.viz@S-S)*s.wq[:,None]
+        return S
+    def corpo_em(s,x,ml=1.): return s.db(C.corpo(x)[0],x,ml)+s.ab_(x)
+    def camisa_em(s,V,x,ml=1.,Bd=None):
+        """camisa de corte ajustado: acompanha o tronco em vez de estufar"""
+        V=s.dc(V,x,ml)+s.ac_(x); Bd=s.corpo_em(x,ml) if Bd is None else Bd; Q=Bd[s.tb]; q=np.where(s.wt>.01)[0]; d,j=cKDTree(Q).query(V[q],k=10,workers=2); p=1/(d+.005)**2; p/=p.sum(1,keepdims=True); c=(p[...,None]*Q[j]).sum(1); a=V[q]-c; l=np.linalg.norm(a,axis=1); o=np.zeros_like(V); o[q]=-a/np.maximum(l,1e-6)[:,None]*(np.maximum(0,l-s.ft[q])*(1-s.kt[q])*s.wt[q])[:,None]
+        for _ in range(10): o=s.viz@o
+        V=V+o; S=V      # tira os enrugadinhos do peito e da cava
+        for _ in range(26): S=s.viz@S
+        V=V+(S-V)*s.wp[:,None]; w=s.wb; S=V      # junto do cinto o pano entra liso na calça, sem amontoar
+        for _ in range(30): S=s.viz@S
+        V=V+(S-V)*w[:,None]; q=np.where(w>.01)[0]; d,j=cKDTree(Q).query(V[q],k=10,workers=2); p=1/(d+.005)**2; p/=p.sum(1,keepdims=True); c=(p[...,None]*Q[j]).sum(1); a=V[q]-c; l=np.linalg.norm(a,axis=1); o=np.zeros_like(V); o[q]=a/np.maximum(l,1e-6)[:,None]*((.0085-l)*w[q])[:,None]
+        for _ in range(3): o=s.viz@o
+        return V+o
     def peca(s,p,n):
         if (p,n) not in s.cache: s.cache={k:v for k,v in s.cache.items() if k[1]==n}; s.cache[(p,n)]=np.load(f'{Q_}{p}/{n}.npy').astype(float)
         return s.cache[(p,n)]
@@ -130,7 +150,7 @@ class Roupa:
         Fm=mp[F]; e=np.sort(np.concatenate([Fm[:,[0,1]],Fm[:,[1,2]],Fm[:,[2,0]]]),1); ue,ct=np.unique(e,axis=0,return_counts=True); bd=np.unique(ue[ct==1]); P_=B0[us]; bd=bd[(P_[bd,2]>1.44)&(np.abs(P_[bd,0])<.1)]; atr(o,'some',np.where((np.abs(P_[:,0])<.12)&(P_[:,2]>1.3),ss(-.0006,.0002,tee),1.))
         q=nt.nodes.new('ShaderNodeAttribute'); q.attribute_name='some'; tr=nt.nodes.new('ShaderNodeBsdfTransparent'); mz=nt.nodes.new('ShaderNodeMixShader'); so=[n for n in nt.nodes if n.type=='OUTPUT_MATERIAL'][0]; nt.links.new(q.outputs['Fac'],mz.inputs[0]); nt.links.new(tr.outputs[0],mz.inputs[1]); nt.links.new(b.outputs[0],mz.inputs[2]); nt.links.new(mz.outputs[0],so.inputs['Surface'])
     def colarinho(s,Vs,Lb,L):
-        import gola; l=max((l for l in Lb if s.cV[l][:,2].mean()>1.42),key=len); B=s.db(C.corpo(S0)[0],S0); s.go=gola.Gola(s.fase,s.dc(Vs,S0),s.cF,l,(B[s.tr],normais(B,M.F)[s.tr])); X=s.go.X
+        import gola; l=max((l for l in Lb if s.cV[l][:,2].mean()>1.42),key=len); B=s.corpo_em(S0); s.go=gola.Gola(s.fase,s.camisa_em(Vs,S0),s.cF,l,(B[s.tr],normais(B,M.F)[s.tr])); X=s.go.X
         o=s.ogola=ve.malha('gola_camisa',X,grade(s.go.n,s.go.nv)); mods(o,1,.0014,0); m=pano('gola_m',hx(L['cor']),linhas=(('ponto',.0010),)); o.data.materials.append(m); atr(o,'ponto',s.go.ponto()); molde(o,X); s.obs.append(o); s.pg=Preso2(X)
     def vista(s,Vs,L):
         V,F=s.cV,s.cF; fr=(V[:,1]<-.02)&(np.abs(V[:,0])<.05); zt=V[fr&(np.abs(V[:,0])<.012)][:,2]; z1=zt.max()-.002; z0=(zt.min()+.001) if s.solta else CINT-.01; nz=90; zz=np.linspace(z1,z0,nz); xs=np.array([-.0165,-.0163,-.0140,-.005,.005,.0140,.0163,.0165]); hs=np.array([.0002,.0013,.0016,.0016,.0016,.0016,.0013,.0002]); t=cKDTree(V[fr][:,[0,2]]); G=np.array([(x,0,z) for z in zz for x in xs]); G[:,1]=V[fr][t.query(G[:,[0,2]])[1],1]
@@ -155,7 +175,7 @@ class Roupa:
         T,Q=junta(x); return np.concatenate([-ex*(ml if sd=='r' else 1.)+M.Z((iZ(G+(desliza(sd,x) if not (s.solta or s.enrol) else 0))-_T0[j])@(Q[j]@_I0[j]).T+T[j]) for sd,j,G in s.pu])
     def cinto(s,Ps,L):
         V,F=s.pV,s.pF; b=(np.abs(V[:,2]-CINT)<.03)&(np.abs(V[:,0])<.25); c=np.array([0,V[b][:,1].mean()]); a=np.arctan2(V[b][:,0],-(V[b][:,1]-c[1])); r=np.hypot(V[b][:,0],V[b][:,1]-c[1]); n=150; A=np.linspace(-np.pi,np.pi,n,endpoint=False); o=np.argsort(a); R=np.interp(A,np.r_[a[o]-2*np.pi,a[o],a[o]+2*np.pi],np.tile(r[o],3)); K=np.ones(9)/9; R=np.convolve(np.r_[R[-4:],R,R[:4]],K,'valid')
-        hz=np.array([-.0165,-.0160,-.0140,-.005,.005,.0140,.0160,.0165]); ho=np.array([.0010,.0030,.0038,.0040,.0040,.0038,.0030,.0010]); G=np.array([((R[i]+h)*np.sin(A[i]),c[1]-(R[i]+h)*np.cos(A[i]),CINT-.002+z) for i in range(n) for z,h in zip(hz,ho)]); s.pc=Preso(G); X=s.pc.em(S0)
+        hz=np.array([-.0165,-.0160,-.0140,-.005,.005,.0140,.0160,.0165]); ho=np.array([.0010,.0030,.0038,.0040,.0040,.0038,.0030,.0010]); G=np.array([((R[i]+h)*np.sin(A[i]),c[1]-(R[i]+h)*np.cos(A[i]),CINT-.002+z) for i in range(n) for z,h in zip(hz,ho)]); s.pc=Preso(G); X=s.pc.em(S0); s.apc=s.at.Atleta(X,s.pc.W,0*X[:,0],S0); X=X+s.apc(S0)
         o=s.ocinto=ve.malha('cinto',X,grade(n,8,True)[:,::-1]); mods(o,1); o.data.materials.append(simples('couro',hx(L['cinto']),.42,0,.45)); s.obs.append(o); s.ci=[i*8+4 for i in range(n)]; s.meio=(n//2)*8
         # fivela de metal e passantes
         w,h,e=.0215,.0205,.0040; q=[]; f=[]
@@ -168,11 +188,11 @@ class Roupa:
             for z,hh in((-.026,.0008),(-.0245,.0052),(0,.0064),(.0205,.0052),(.0215,.0008)):
                 for k in(-1,1): j=(i+k*0)%n; aa=A[j]+k*.0045/R[j]; P.append(((R[j]+hh)*np.sin(aa),c[1]-(R[j]+hh)*np.cos(aa),CINT-.002+z))
             b_=len(P)-10; fp+=[(b_+2*t,b_+2*t+1,b_+2*t+3,b_+2*t+2) for t in range(4)]
-        s.pp=Preso(np.array(P)); o=s.opas=ve.malha('passantes',s.pp.em(S0),np.array(fp)); mods(o,0,.0014,1.); o.data.materials.append(pano('pass_m',hx(L['calca']),.9)); s.obs.append(o)
+        s.pp=Preso(np.array(P)); s.app=s.at.Atleta(s.pp.em(S0),s.pp.W,np.zeros(len(P)),S0); o=s.opas=ve.malha('passantes',s.pp.em(S0),np.array(fp)); mods(o,0,.0014,1.); o.data.materials.append(pano('pass_m',hx(L['calca']),.9)); s.obs.append(o)
     def assenta(s,P,w,base,hb,nb):
         """o pescoço da cabeça nasce do pescoço do corpo: mesma largura e profundidade na base, sem degrau. devolve quanto cada ponto anda"""
         z=np.load('/home/claude/corpo2/pose/s2_09.npz'); Mh,Mn=z['cab']@hb@base,z['pesc']@nb@base; em=lambda M_:P@M_[:3,:3].T+M_[:3,3]; q=em(Mh)*(1-w[:,None])+em(Mn)*w[:,None]
-        x=S0; B=s.db(C.corpo(x)[0],x); g=C.grupo; k=(g('neck','spine','clavicle','uparm')>.55)&(g('head','jaw')<.35)&(B[:,2]>1.40)&(B[:,2]<1.62)&(np.abs(B[:,0])<.16)&(B[:,1]>-.085); B=B[k]
+        x=S0; B=s.corpo_em(x); g=C.grupo; k=(g('neck','spine','clavicle','uparm')>.55)&(g('head','jaw')<.35)&(B[:,2]>1.40)&(B[:,2]<1.62)&(np.abs(B[:,0])<.16)&(B[:,1]>-.085); B=B[k]
         cx,cy=.0,.008; pol=lambda X:(np.arctan2(X[:,1]-cy,X[:,0]-cx),np.hypot(X[:,0]-cx,X[:,1]-cy)); tb,rb=pol(B); tr=cKDTree(np.c_[np.cos(tb)*.06,np.sin(tb)*.06,B[:,2]])
         m=(w>.02)&(q[:,2]<1.625)&(np.abs(q[:,0])<.11); Q=q[m].copy(); t,r=pol(Q); A=np.linspace(-np.pi,np.pi,72,endpoint=False); zb=np.array([Q[np.abs((t-a+np.pi)%(2*np.pi)-np.pi)<.075][:,2].min() for a in A]); print('beirada crua',np.round(zb[::4],3).tolist())
         for _ in range(3): zb=np.maximum(zb,np.maximum(np.roll(zb,1),np.roll(zb,-1)))
@@ -201,8 +221,8 @@ class Roupa:
             m=((q[:,:2]-c0)@ex)*sg>0; w=ss(top-.034,top-.004,alt)*m; ce=q[m&(alt>top-.012)].mean(0); q[:,:2]=q[:,:2]+(ce[:2]-q[:,:2])*(.36*w)[:,None]
         me.vertices.foreach_set('co',((q-mw[:3,3])@np.linalg.inv(mw[:3,:3]).T).ravel().astype(np.float32)); me.update(); print('sapato',len(me.vertices))
     def quadro(s,nome):
-        k=nome[0]+'_'+nome[-2:] if '_' in nome else nome; k='s_09' if k[0] in 've' else k; x=C.O[k[0]+'2'+k[1:]]; ml=mao_livre(k); ml=max(ml,.42) if s.fase<2 else ml; ex=desloca(x); V=s.manga_enrolada(s.peca(s.L['camisa'],k),x) if s.enrol else s.peca(s.L['camisa'],k); G_=s.pg.em(x); Bd=s.db(C.corpo(x)[0],x,ml); V=s.go.costura(s.dc(V,x,ml),s.go.linha(G_),(Bd[s.tr],normais(Bd,M.F)[s.tr])); N=normais(V,s.cF); P=s.peca('calca',k); P=P if k[0] not in 'tcgh' else (lambda A,w:A*(1-w)+P*w)(np.load(Q_+'calca/s_09.npy').astype(float),ss(.80,.96,s.pV[:,2])[:,None]); s.pulso=C.corpo(x)[1][J['r_wrist']]-ml*ex; poe(s.camisa,V); poe(s.calca,P); [o_.data.attributes['dobra'].data.foreach_set('value',vz_(X_,n_).astype(np.float32)) for o_,vz_,X_,n_ in((s.camisa,s.vz,V,N),(s.calca,s.vp,P,normais(P,s.pF)))]; B_=C.corpo(x)[0]; Bd=s.db(B_,x,ml); poe(s.opele,Bd[s.pi]+s.teeo[0]); poe(s.omeia,(B_-normais(B_,M.F)*.008)[s.im]); poe(s.ogola,G_); poe(s.ovista,s.lv.em(V,N)[0]); poe(s.obot,s.botoes(V,N)); poe(s.opunho,s.punho_em(x,ex,ml))
-        if not s.solta: X,d=s.cinto_por_fora(s.pc.em(x),V,P); poe(s.ocinto,X); poe(s.ofiv,s.fivela(X)); Y=s.pp.em(x).reshape(len(s.ipas),-1,3); poe(s.opas,(Y+d[s.ipas][:,None]).reshape(-1,3))
+        k=nome[0]+'_'+nome[-2:] if '_' in nome else nome; k='s_09' if k[0] in 've' else k; x=C.O[k[0]+'2'+k[1:]]; ml=mao_livre(k); ml=max(ml,.42) if s.fase<2 else ml; ex=desloca(x); V=s.manga_enrolada(s.peca(s.L['camisa'],k),x) if s.enrol else s.peca(s.L['camisa'],k); G_=s.pg.em(x); Bd=s.corpo_em(x,ml); V=s.go.costura(s.camisa_em(V,x,ml,Bd),s.go.linha(G_),(Bd[s.tr],normais(Bd,M.F)[s.tr])); V=s.passa(V); N=normais(V,s.cF); P=s.peca('calca',k); P=P if k[0] not in 'tcgh' else (lambda A,w:A*(1-w)+P*w)(np.load(Q_+'calca/s_09.npy').astype(float),ss(.80,.96,s.pV[:,2])[:,None]); P=P+s.ap_(x); s.pulso=C.corpo(x)[1][J['r_wrist']]-ml*ex; poe(s.camisa,V); poe(s.calca,P); [o_.data.attributes['dobra'].data.foreach_set('value',vz_(X_,n_).astype(np.float32)) for o_,vz_,X_,n_ in((s.camisa,s.vz,V,N),(s.calca,s.vp,P,normais(P,s.pF)))]; B_=C.corpo(x)[0]; poe(s.opele,Bd[s.pi]+s.teeo[0]); poe(s.omeia,(B_-normais(B_,M.F)*.008)[s.im]); poe(s.ogola,G_); poe(s.ovista,s.lv.em(V,N)[0]); poe(s.obot,s.botoes(V,N)); poe(s.opunho,s.punho_em(x,ex,ml))
+        if not s.solta: X,d=s.cinto_por_fora(s.pc.em(x)+s.apc(x),V,P); poe(s.ocinto,X); poe(s.ofiv,s.fivela(X)); Y=(s.pp.em(x)+s.app(x)).reshape(len(s.ipas),-1,3); poe(s.opas,(Y+d[s.ipas][:,None]).reshape(-1,3))
         for o in s.obs: o.hide_render=False
         if __import__('os').environ.get('DIAGP'):
             bpy.context.view_layer.update(); R={}

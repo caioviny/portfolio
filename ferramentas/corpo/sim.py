@@ -134,14 +134,14 @@ def corte_reto(ac,cru,x):
         m=(V0c[:,0]*sg>0)&(V0c[:,2]<.86); hp,kn,an=[T[J[f'{sd}_{k}']] for k in('upleg','lowleg','foot')]; Z=W[m][:,2]; zt,zb=.845,.075; cx=lambda h,k:np.interp(h,[an[2],kn[2],hp[2]],[an[k],kn[k],hp[k]]); ce=np.stack([cx(Z,0),cx(Z,1)],1); D_=W[m][:,:2]-ce; th=np.arctan2(D_[:,1],D_[:,0]); r=np.hypot(*D_.T)
         zs=np.linspace(zb,zt,46); ts=np.linspace(-np.pi,np.pi,40,endpoint=False); t=cKDTree(np.c_[np.cos(th)*.06,np.sin(th)*.06,Z]); g=np.array([[ (lambda d,j:((1/(d+.002)**2)*r[j]).sum()/(1/(d+.002)**2).sum())(*t.query([np.cos(a)*.06,np.sin(a)*.06,h],k=10)) for h in zs] for a in ts]); P=np.stack([np.interp(zs,[an[2],kn[2],hp[2]],[an[k],kn[k],hp[k]])[None]+g*f(ts)[:,None] for k,f in((0,np.cos),(1,np.sin))],-1)
         bl=C.grupo('upleg','lowleg','foot')>.5; Bq=B[bl&(B[:,0]*sg>-.02)]; Bq=Bq[np.abs(Bq[:,0]-cx(Bq[:,2],0))<.14]; db=Bq[:,:2]-np.stack([cx(Bq[:,2],0),cx(Bq[:,2],1)],1); tb=np.arctan2(db[:,1],db[:,0]); rb=np.hypot(*db.T); kb=cKDTree(np.c_[np.cos(tb)*.06,np.sin(tb)*.06,Bq[:,2]]); gb=np.array([[rb[kb.query([np.cos(a)*.06,np.sin(a)*.06,h],k=6)[1]].mean() for h in zs] for a in ts])
-        u=(zs-zb)/(zt-zb); R0=P[:,:3].mean(1); R1=P[:,-3:].mean(1); dn=np.clip(-np.cos(ts)*sg,0,1)**.7; R1[:,0]=R1[:,0]*(1-dn)+sg*.006*dn; alvo=R0[:,None]*(1-u)[None,:,None]+R1[:,None]*u[None,:,None]; dd=alvo-P      # reta da coxa à barra
+        u=(zs-zb)/(zt-zb); R0=P[:,:3].mean(1); R1=P[:,-3:].mean(1); dn=np.clip(-np.cos(ts)*sg,0,1)**.7; R1[:,0]=R1[:,0]*(1-dn)+sg*.006*dn; R1=R1*(1-(1-ESBELTO)*(1-dn))[:,None]; alvo=R0[:,None]*(1-u)[None,:,None]+R1[:,None]*u[None,:,None]; dd=alvo-P      # reta da coxa à barra
         rn=np.stack([np.cos(ts),np.sin(ts)],1)[:,None]; novo=((P+dd-(P-g[...,None]*rn))*rn).sum(-1); novo=np.maximum(novo,gb+.007); de=novo-g; de*=(ss(zt+.02,zt-.03,zs)[None]*dn[:,None]+ss(zt-.03,zt-.13,zs)[None]*(1-dn[:,None]))*ss(zb-.01,zb+.05,zs)[None]
         for _ in range(3): de=.25*np.roll(de,1,0)+.5*de+.25*np.roll(de,-1,0); de[:,1:-1]=.25*de[:,:-2]+.5*de[:,1:-1]+.25*de[:,2:]
         from scipy.ndimage import map_coordinates; o=map_coordinates(np.r_[de,de[:1]],[(th+np.pi)/(2*np.pi)*40,np.clip((Z-zb)/(zt-zb),0,1)*45],order=1); o*=ss(zt+.03,zt,Z)*ss(zb-.03,zb+.02,Z); O[m]=np.c_[np.cos(th)*o,np.sin(th)*o,0*o]; print('corte',sd,'mm',np.round([o.min()*1000,o.max()*1000],1))
     O=liso(ac,O,10); oc=iZ(O); r=np.zeros_like(oc)       # de volta para a pose de costura
     A=sum(pr.W[:,j,None,None]*(Q[j]@_I0[j])[None] for j in pr.js); return np.einsum('nij,ni->nj',A,oc),pr
 def aplica(de,pr,x): Tj,Q=junta(x); A=sum(pr.W[:,j,None,None]*(Q[j]@_I0[j])[None] for j in pr.js); return M.Z(np.einsum('nij,nj->ni',A,de))
-PF=float(os.environ.get('PF','.09')); MANGA=float(os.environ.get('MANGA','.42'))
+PF=float(os.environ.get('PF','.09')); ESBELTO=float(os.environ.get('ESBELTO','.93')); MANGA=float(os.environ.get('MANGA','.42'))
 def prepara_calca(ac,cru,x):
     _CZ['corte']=corte_reto(ac,cru,x); V=np.load(D+'calca.npz')['V']; _CZ['virilha']=.75*np.exp(-((V[:,0]/.075)**2+((V[:,2]-.86)/.075)**2)**2)*(V[:,1]<V[:,1].mean()+.02)
 def termina(p,ac,V,x,i):
