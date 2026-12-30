@@ -58,7 +58,7 @@ const GESTURE = milestones.map((_, i) => half(extra[`../assets/corrida/gestos-${
 const BACK = milestones.map((_, i) => walk(extra[`../assets/corrida/volta-${i}.webp`]))
 const COFFEE = [undefined, coffee1, coffee2, coffee3].map(half)
 /** Onde a mão encosta na legenda, em metros a partir de quem anda: ao lado (computador) e no alto (celular). */
-const HAND_SIDE = [-0.86, 1.53], HAND_UP = [-0.235, 1.757]
+const HAND_SIDE = [-0.86, 1.488], HAND_UP = [-0.235, 1.745]
 /** Cabeça parada: x e altura do centro, e raio do cabelo, em metros. */
 const CROWN = [0.06, 1.7, 0.1]
 /** Centro do corpo dentro do quadro. */
